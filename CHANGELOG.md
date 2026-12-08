@@ -8,6 +8,36 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+- **Habit Tracker workspace** (Room v8): dedicated Habits & Insights tabs, daily check-ins, quantified targets with units, custom day-of-week schedules, 7-day strip, streak engine, 12-week heatmap, and JSON backup/restore support.
+- **Material 3 Expressive UI overhaul** across Focus, Analyze (`Overview`, `Day`, `Week`, `Year`), Plan, Sleep, Steps, and all Settings screens:
+  - Morphing floating dock (`HorizontalFloatingToolbar`) with animated companion FAB (`Play`/`Pause`/`Add`).
+  - Workspace sidebar drawer (`Focus`, `Sleep & Steps`, `Habits`) and decluttered headers.
+  - Redesigned `FlipCardPomodoroClock`, `ConcentricPomodoroDial`, and `WavyRingPomodoroClock` with `primary` → `tertiary` break mode palette shifts.
+  - Pixel-style Settings with segmented containers, `LargeFlexibleTopAppBar` / `MediumFlexibleTopAppBar`, and uniform `40dp` circular icon badges.
+- **Google Material Symbols Rounded (Filled)** vector icons across every screen, tab, habit, and Settings option.
+- **Unified Notification System** (`KimonNotificationChannels`):
+  - Grouped notification channels across Focus, Sleep & Steps, Habits, and App Updates.
+  - Focus timer Pause / Resume / Stop notification actions, persistent `IMPORTANCE_HIGH` completion alerts, and background-safe DND restore & session recording.
+  - Sleep morning summary toggle, optional Bedtime reminder with `TimePicker`, and 14-hour batch window with per-day deduplication.
+  - Step Counter ongoing progress bar and once-daily step goal milestone celebration.
+  - Smart daily Habit Reminder (`AlarmManager`) that auto-skips if today's scheduled habits are completed and supports one-tap **Mark done**.
+- **Material You Home-Screen Widgets**: Android 12+ dynamic color tokens, borderless `28dp` layouts, and deep-link navigation on tap.
+
+### Changed
+- **Battery & Performance Optimizations**:
+  - Switched Google Sleep API to `SEGMENT_EVENTS_ONLY` (eliminating ~143 unused 10-minute wakeups per day).
+  - Paused the 1-second Focus UI ticker when backgrounded or screen-off; scoped `FLAG_KEEP_SCREEN_ON` strictly to active Focus clock visibility.
+  - Deferred `ConcentricPomodoroDial` `Animatable` reads into the `Canvas` draw phase and added `PowerManager.isPowerSaveMode` awareness across clocks and animations.
+  - Replaced `StepCounterService` midnight polling loop with `ACTION_DATE_CHANGED` / `ACTION_TIMEZONE_CHANGED` broadcasts and skipped unchanged Room writes.
+  - Increased periodic widget refresh interval from 30 minutes to 6 hours, batched updates, and throttled `onResume` refreshes.
+- **Toolchain & Dependency Updates**: Upgraded to Gradle 9.9.0, AGP 9.5.1, Kotlin 2.4.21, KSP 2.3.13, `kotlinx-serialization-json` 1.12.0, AndroidX DataStore 1.3.0, and UIAutomator 2.4.1.
+
+### Fixed
+- Fixed `PendingIntent` `requestCode = 0` collision between Focus and Steps notifications.
+- Fixed `StepCounterService` foreground startup on Android 15+ (started on Activity foreground instead of `Application.onCreate()` / `BOOT_COMPLETED`) and added trailing step-count flushes so notifications never freeze when walking stops.
+- Fixed `MinuteInputField` weight layout bug in Timer Settings and resolved `Analyze` / `PomodoroViewModel` unit test edge cases.
+
 ## [1.1.0] - 2026-09-20
 
 ### Added
