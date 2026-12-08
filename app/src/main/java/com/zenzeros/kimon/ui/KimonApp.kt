@@ -99,6 +99,8 @@ import androidx.navigation3.ui.NavDisplay
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.ui.analyze.AnalyzeScreen
+import com.zenzeros.kimon.ui.components.MorphingActionIcon
+import com.zenzeros.kimon.ui.components.MorphingActionIconState
 import com.zenzeros.kimon.ui.components.expressiveForwardNavTransition
 import com.zenzeros.kimon.ui.components.expressivePagerPageDepth
 import com.zenzeros.kimon.ui.components.expressivePopNavTransition
@@ -890,26 +892,28 @@ fun KimonApp(
                             visible = showCompanionFab,
                             enter = fadeIn(animationSpec = tween(180)) +
                                 scaleIn(
-                                    initialScale = 0.75f,
+                                    initialScale = 0.55f,
                                     animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        dampingRatio = Spring.DampingRatioLowBouncy,
                                         stiffness = Spring.StiffnessMedium
                                     )
                                 ) +
                                 expandHorizontally(
                                     expandFrom = Alignment.Start,
+                                    clip = false,
                                     animationSpec = spring(
                                         dampingRatio = Spring.DampingRatioNoBouncy,
                                         stiffness = Spring.StiffnessMedium
                                     )
                                 ),
-                            exit = fadeOut(animationSpec = tween(120)) +
+                            exit = fadeOut(animationSpec = tween(130)) +
                                 scaleOut(
-                                    targetScale = 0.75f,
-                                    animationSpec = tween(120)
+                                    targetScale = 0.65f,
+                                    animationSpec = tween(130)
                                 ) +
                                 shrinkHorizontally(
                                     shrinkTowards = Alignment.Start,
+                                    clip = false,
                                     animationSpec = spring(
                                         dampingRatio = Spring.DampingRatioNoBouncy,
                                         stiffness = Spring.StiffnessMedium
@@ -921,6 +925,13 @@ fun KimonApp(
 
                                 val displayedFabMode = lastVisibleFabMode
                                 val isRunningFab = displayedFabMode == CompanionFabMode.TIMER_PAUSE
+                                val iconState = when (displayedFabMode) {
+                                    CompanionFabMode.ADD_TASK -> MorphingActionIconState.ADD
+                                    CompanionFabMode.TIMER_PAUSE -> MorphingActionIconState.PAUSE
+                                    CompanionFabMode.TIMER_START,
+                                    CompanionFabMode.TIMER_RESUME,
+                                    CompanionFabMode.NONE -> MorphingActionIconState.PLAY
+                                }
                                 val fabInteraction = remember { MutableInteractionSource() }
                                 val fabPressed by fabInteraction.collectIsPressedAsState()
                                 val fabCorner by animateDpAsState(
@@ -931,14 +942,38 @@ fun KimonApp(
                                         else -> 28.dp
                                     },
                                     animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
                                         stiffness = Spring.StiffnessMedium
                                     ),
                                     label = "companionFabCorner"
                                 )
+                                val fabPressScale by animateFloatAsState(
+                                    targetValue = if (fabPressed) 0.88f else 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = 500f
+                                    ),
+                                    label = "companionFabPressScale"
+                                )
+                                val fabPulseScale = remember { Animatable(1f) }
+                                var hasInitializedFabPulse by remember { mutableStateOf(false) }
+                                LaunchedEffect(iconState) {
+                                    if (!hasInitializedFabPulse) {
+                                        hasInitializedFabPulse = true
+                                    } else {
+                                        fabPulseScale.snapTo(0.92f)
+                                        fabPulseScale.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = 450f
+                                            )
+                                        )
+                                    }
+                                }
                                 val fabBg by animateColorAsState(
                                     targetValue = if (isRunningFab) {
-                                        MaterialTheme.colorScheme.surface
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
                                     } else {
                                         MaterialTheme.colorScheme.primary
                                     },
@@ -954,17 +989,14 @@ fun KimonApp(
                                     animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                     label = "companionFabContent"
                                 )
-                                val addIconRotation by animateFloatAsState(
-                                    targetValue = if (displayedFabMode == CompanionFabMode.ADD_TASK && isPlanAddingTask) {
-                                        45f
+                                val fabBorderColor by animateColorAsState(
+                                    targetValue = if (isRunningFab) {
+                                        MaterialTheme.colorScheme.primary
                                     } else {
-                                        0f
+                                        Color.Transparent
                                     },
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMedium
-                                    ),
-                                    label = "companionAddIconRotation"
+                                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                    label = "companionFabBorder"
                                 )
 
                                 Surface(
@@ -982,50 +1014,30 @@ fun KimonApp(
                                     shape = RoundedCornerShape(fabCorner),
                                     color = fabBg,
                                     contentColor = fabContent,
-                                    border = if (isRunningFab) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                                    border = BorderStroke(2.dp, fabBorderColor),
                                     shadowElevation = 6.dp,
-                                    modifier = Modifier.size(56.dp)
-                                ) {
-                                    val fabIconEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-                                    val fabIconSpatial = spring<Float>(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMedium
-                                    )
-                                    Box(contentAlignment = Alignment.Center) {
-                                        AnimatedContent(
-                                            targetState = displayedFabMode,
-                                            transitionSpec = {
-                                                (fadeIn(fabIconEffects) + scaleIn(fabIconSpatial, initialScale = 0.85f)) togetherWith
-                                                    (fadeOut(fabIconEffects) + scaleOut(fabIconSpatial, targetScale = 0.85f))
-                                            },
-                                            label = "companionFabIcon"
-                                        ) { mode ->
-                                            when (mode) {
-                                                CompanionFabMode.ADD_TASK -> Icon(
-                                                    painter = painterResource(R.drawable.ic_add),
-                                                    contentDescription = stringResource(R.string.plan_action_add_task),
-                                                    modifier = Modifier
-                                                        .size(24.dp)
-                                                        .graphicsLayer { rotationZ = addIconRotation }
-                                                )
-                                                CompanionFabMode.TIMER_PAUSE -> Icon(
-                                                    painter = painterResource(R.drawable.ic_pause),
-                                                    contentDescription = stringResource(R.string.timer_pause),
-                                                    modifier = Modifier.size(24.dp)
-                                                )
-                                                CompanionFabMode.TIMER_START,
-                                                CompanionFabMode.TIMER_RESUME,
-                                                CompanionFabMode.NONE -> Icon(
-                                                    painter = painterResource(R.drawable.ic_start),
-                                                    contentDescription = if (mode == CompanionFabMode.TIMER_RESUME) {
-                                                        stringResource(R.string.timer_resume)
-                                                    } else {
-                                                        stringResource(R.string.timer_start)
-                                                    },
-                                                    modifier = Modifier.size(24.dp)
-                                                )
-                                            }
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .graphicsLayer {
+                                            val totalScale = fabPressScale * fabPulseScale.value
+                                            scaleX = totalScale
+                                            scaleY = totalScale
                                         }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        MorphingActionIcon(
+                                            state = iconState,
+                                            tint = fabContent,
+                                            contentDescription = when (displayedFabMode) {
+                                                CompanionFabMode.ADD_TASK -> stringResource(R.string.plan_action_add_task)
+                                                CompanionFabMode.TIMER_PAUSE -> stringResource(R.string.timer_pause)
+                                                CompanionFabMode.TIMER_RESUME -> stringResource(R.string.timer_resume)
+                                                CompanionFabMode.TIMER_START,
+                                                CompanionFabMode.NONE -> stringResource(R.string.timer_start)
+                                            },
+                                            isAddExpanded = isPlanAddingTask,
+                                            modifier = Modifier.size(24.dp)
+                                        )
                                     }
                                 }
                             }
