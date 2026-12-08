@@ -226,25 +226,19 @@ fun FocusScreen(
         ) {
             val tagPillBg by animateColorAsState(
                 targetValue = if (selectedTag != null) {
-                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.35f)
                 },
                 animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                 label = "tagPillBg"
             )
-            val parsedTagColor = remember(selectedTag?.colorHex) {
-                selectedTag?.colorHex?.let {
-                    try {
-                        Color(it.toColorInt())
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-            }
             val tagBorderColor by animateColorAsState(
-                targetValue = parsedTagColor?.copy(alpha = 0.5f)
-                    ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                targetValue = if (selectedTag != null) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                },
                 animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                 label = "tagBorderColor"
             )
@@ -288,7 +282,6 @@ fun FocusScreen(
                             ) {
                                 TagPillContent(
                                     selectedTag = selectedTag,
-                                    parsedTagColor = parsedTagColor,
                                     textSize = 12.5.sp,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                 )
@@ -320,7 +313,6 @@ fun FocusScreen(
                             ) {
                                 TagPillContent(
                                     selectedTag = selectedTag,
-                                    parsedTagColor = parsedTagColor,
                                     textSize = 12.sp,
                                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.5.dp)
                                 )
@@ -352,7 +344,6 @@ fun FocusScreen(
                             ) {
                                 TagPillContent(
                                     selectedTag = selectedTag,
-                                    parsedTagColor = parsedTagColor,
                                     textSize = 12.sp,
                                     modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.5.dp)
                                 )
@@ -381,7 +372,6 @@ fun FocusScreen(
 @Composable
 private fun TagPillContent(
     selectedTag: TagEntity?,
-    parsedTagColor: Color?,
     textSize: androidx.compose.ui.unit.TextUnit,
     modifier: Modifier = Modifier
 ) {
@@ -401,19 +391,13 @@ private fun TagPillContent(
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             if (tag != null) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(parsedTagColor ?: Color(0xFF6366F1))
-                )
                 Text(
                     text = tag.name,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = textSize
                     ),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             } else {
                 Icon(

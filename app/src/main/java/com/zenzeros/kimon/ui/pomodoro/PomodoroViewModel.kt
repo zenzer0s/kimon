@@ -180,10 +180,12 @@ class PomodoroViewModel(
         }
     }
 
-    fun createTag(name: String, colorHex: String) {
+    fun createTag(name: String, colorHex: String = "") {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
         viewModelScope.launch {
-            val newTagId = tagRepository.createTag(name = name, colorHex = colorHex)
-            val createdTag = TagEntity(id = newTagId, name = name, colorHex = colorHex)
+            val newTagId = tagRepository.createTag(name = trimmed, colorHex = colorHex)
+            val createdTag = TagEntity(id = newTagId, name = trimmed, colorHex = colorHex)
             _uiState.update { it.copy(selectedTag = createdTag) }
         }
     }

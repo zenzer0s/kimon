@@ -774,7 +774,19 @@ private fun HourlyFocusCardContent(
 private fun DayTagBreakdownCardContent(
     distributions: List<TagDistributionItem>
 ) {
-    val defaultTagColor = MaterialTheme.colorScheme.primary
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val secondary = MaterialTheme.colorScheme.secondary
+    val palette = remember(primary, tertiary, secondary) {
+        listOf(
+            primary,
+            tertiary,
+            secondary,
+            primary.copy(alpha = 0.62f),
+            tertiary.copy(alpha = 0.62f),
+            secondary.copy(alpha = 0.62f)
+        )
+    }
     val untaggedLabel = stringResource(R.string.tag_no_tag)
 
     Column(
@@ -814,9 +826,7 @@ private fun DayTagBreakdownCardContent(
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             distributions.forEachIndexed { index, item ->
-                val color = remember(item.tag?.colorHex, defaultTagColor) {
-                    parseTagColor(item.tag?.colorHex, defaultTagColor)
-                }
+                val color = palette[index % palette.size]
                 val shape = when {
                     distributions.size == 1 -> CircleShape
                     index == 0 -> RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 3.dp, bottomEnd = 3.dp)
@@ -835,10 +845,8 @@ private fun DayTagBreakdownCardContent(
 
         // Clean Compact Tag Rows
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            distributions.forEach { item ->
-                val color = remember(item.tag?.colorHex, defaultTagColor) {
-                    parseTagColor(item.tag?.colorHex, defaultTagColor)
-                }
+            distributions.forEachIndexed { index, item ->
+                val color = palette[index % palette.size]
                 val percentText = "${(item.percentage * 100f).roundToInt()}%"
 
                 Row(
@@ -986,13 +994,7 @@ private fun DayTimelineCardContent(
                         val isLast = index == timelineSessions.size - 1
                         val isBreak = item.session.sessionType != "POMODORO"
 
-                        val nodeColor = remember(item.tag?.colorHex, isBreak, defaultTagColor, breakNodeColor) {
-                            if (isBreak) {
-                                breakNodeColor
-                            } else {
-                                parseTagColor(item.tag?.colorHex, defaultTagColor)
-                            }
-                        }
+                        val nodeColor = if (isBreak) breakNodeColor else defaultTagColor
 
                         val titleText = item.tag?.name ?: formatSessionTypeLabel(item.session.sessionType)
                         val startStr = Instant.ofEpochMilli(item.session.startTimeEpochMs).atZone(zone).format(timeFormatter)
@@ -1183,13 +1185,4 @@ private fun formatSessionTypeLabel(sessionType: String): String = when (sessionT
         .lowercase(Locale.getDefault())
         .replace("_", " ")
         .replaceFirstChar { it.titlecase(Locale.getDefault()) }
-}
-
-private fun parseTagColor(colorHex: String?, fallback: Color): Color {
-    if (colorHex.isNullOrBlank()) return fallback
-    return try {
-        Color(android.graphics.Color.parseColor(colorHex))
-    } catch (_: Exception) {
-        fallback
-    }
 }

@@ -23,14 +23,33 @@ class PlanViewModel(
     val tags: StateFlow<List<TagEntity>> = tagRepository.getAllActiveTags()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    fun addTask(title: String, category: String = "Focus", pomodoros: Int = 1) {
-        if (title.isBlank()) return
+    fun createTag(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        if (tags.value.any { it.name.equals(trimmed, ignoreCase = true) }) return
         viewModelScope.launch {
+            tagRepository.createTag(name = trimmed)
+        }
+    }
+
+    fun deleteTag(tag: TagEntity) {
+        viewModelScope.launch {
+            tagRepository.deleteTag(tag)
+        }
+    }
+
+    fun addTask(title: String, category: String = "", pomodoros: Int = 1) {
+        if (title.isBlank()) return
+        val trimmedCategory = category.trim()
+        viewModelScope.launch {
+            if (trimmedCategory.isNotBlank() && tags.value.none { it.name.equals(trimmedCategory, ignoreCase = true) }) {
+                tagRepository.createTag(name = trimmedCategory)
+            }
             val minOrder = tasks.value.filter { !it.isCompleted }.minOfOrNull { it.displayOrder } ?: 0
             taskRepository.insertTask(
                 TaskEntity(
                     title = title.trim(),
-                    category = category,
+                    category = trimmedCategory,
                     estimatedPomodoros = pomodoros,
                     isCompleted = false,
                     displayOrder = minOrder - 1
@@ -45,6 +64,23 @@ class PlanViewModel(
                 if (task.displayOrder != index) task.copy(displayOrder = index) else task
             }
             taskRepository.updateTasks(updated)
+        }
+    }
+
+    fun updateTask(task: TaskEntity, title: String, category: String, pomodoros: Int) {
+        if (title.isBlank()) return
+        val trimmedCategory = category.trim()
+        viewModelScope.launch {
+            if (trimmedCategory.isNotBlank() && tags.value.none { it.name.equals(trimmedCategory, ignoreCase = true) }) {
+                tagRepository.createTag(name = trimmedCategory)
+            }
+            taskRepository.updateTask(
+                task.copy(
+                    title = title.trim(),
+                    category = trimmedCategory,
+                    estimatedPomodoros = pomodoros
+                )
+            )
         }
     }
 

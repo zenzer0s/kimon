@@ -9,7 +9,7 @@ class TagRepository(private val tagDao: TagDao) {
 
     suspend fun insertTag(tag: TagEntity): Long = tagDao.insertTag(tag)
 
-    suspend fun createTag(name: String, colorHex: String): Long = insertTag(TagEntity(name = name, colorHex = colorHex))
+    suspend fun createTag(name: String, colorHex: String = ""): Long = insertTag(TagEntity(name = name, colorHex = colorHex))
 
     suspend fun deleteTag(tag: TagEntity) = tagDao.deleteTag(tag)
 }

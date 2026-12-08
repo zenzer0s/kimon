@@ -58,27 +58,13 @@ abstract class KimonDatabase : RoomDatabase() {
                     // Migration(5,6) etc. there makes Room use it instead of wiping data.
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
-                        override fun onCreate(db: SupportSQLiteDatabase) {
-                            super.onCreate(db)
-                            // Pre-populate with default tags
-                            scope.launch {
-                                getInstance(context, scope).tagDao().insertAll(
-                                    listOf(
-                                        TagEntity(name = "Study", colorHex = "#7C4DFF", iconName = "ic_sparkles"),
-                                        TagEntity(name = "Work", colorHex = "#2979FF", iconName = "ic_briefcase"),
-                                        TagEntity(name = "Coding", colorHex = "#00B0FF", iconName = "ic_terminal"),
-                                        TagEntity(name = "Reading", colorHex = "#00E676", iconName = "ic_book"),
-                                        TagEntity(name = "Design", colorHex = "#FF9100", iconName = "ic_palette")
-                                    )
-                                )
-                            }
-                        }
-
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)
                             scope.launch {
                                 try {
-                                    getInstance(context, scope).sleepSessionDao().removeDuplicateSessions()
+                                    val database = getInstance(context, scope)
+                                    database.tagDao().deleteBuiltInTags()
+                                    database.sleepSessionDao().removeDuplicateSessions()
                                 } catch (_: Exception) {}
                             }
                         }

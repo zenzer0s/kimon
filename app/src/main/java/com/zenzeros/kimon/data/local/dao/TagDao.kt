@@ -28,4 +28,7 @@ interface TagDao {
 
     @Query("DELETE FROM tags")
     suspend fun deleteAllTags()
+
+    @Query("DELETE FROM tags WHERE iconName IN ('ic_sparkles', 'ic_briefcase', 'ic_terminal', 'ic_book', 'ic_palette')")
+    suspend fun deleteBuiltInTags()
 }

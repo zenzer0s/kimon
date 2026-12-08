@@ -827,6 +827,18 @@ private fun WeeklyDistributionCardContent(
     selectedWeekStart: LocalDate
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val palette = remember(primaryColor, tertiaryColor, secondaryColor) {
+        listOf(
+            primaryColor,
+            tertiaryColor,
+            secondaryColor,
+            primaryColor.copy(alpha = 0.62f),
+            tertiaryColor.copy(alpha = 0.62f),
+            secondaryColor.copy(alpha = 0.62f)
+        )
+    }
     val ringTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
     val untaggedLabel = stringResource(R.string.tag_no_tag)
 
@@ -904,10 +916,10 @@ private fun WeeklyDistributionCardContent(
 
                         val gapDegrees = if (distributions.size > 1) 12f else 0f
                         var startAngle = -90f
-                        for (dist in distributions) {
+                        distributions.forEachIndexed { idx, dist ->
                             val rawSweep = dist.percentage * 360f * animatedSweepProgress
                             val sweep = (rawSweep - gapDegrees).coerceAtLeast(if (rawSweep > 1f) 3f else 0f)
-                            val segColor = parseWeekTagColor(dist.tag?.colorHex, primaryColor)
+                            val segColor = palette[idx % palette.size]
                             if (sweep > 0f) {
                                 drawArc(
                                     color = segColor,
@@ -951,10 +963,8 @@ private fun WeeklyDistributionCardContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    distributions.take(4).forEach { item ->
-                        val segColor = remember(item.tag?.colorHex, primaryColor) {
-                            parseWeekTagColor(item.tag?.colorHex, primaryColor)
-                        }
+                    distributions.take(4).forEachIndexed { idx, item ->
+                        val segColor = palette[idx % palette.size]
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1016,10 +1026,8 @@ private fun WeeklyDistributionCardContent(
             // Show any additional tags beyond top 4 cleanly underneath
             if (distributions.size > 4) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    distributions.drop(4).forEach { item ->
-                        val segColor = remember(item.tag?.colorHex, primaryColor) {
-                            parseWeekTagColor(item.tag?.colorHex, primaryColor)
-                        }
+                    distributions.drop(4).forEachIndexed { offsetIdx, item ->
+                        val segColor = palette[(offsetIdx + 4) % palette.size]
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1127,13 +1135,4 @@ private fun formatScaleLabel(minutes: Int): String = when {
     minutes >= 60 && minutes % 60 == 0 -> "${minutes / 60}h"
     minutes >= 60 -> "${minutes / 60}h${minutes % 60}"
     else -> "${minutes}m"
-}
-
-private fun parseWeekTagColor(colorHex: String?, fallback: Color): Color {
-    if (colorHex.isNullOrBlank()) return fallback
-    return try {
-        Color(android.graphics.Color.parseColor(colorHex))
-    } catch (_: Exception) {
-        fallback
-    }
 }

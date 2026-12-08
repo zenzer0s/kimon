@@ -52,8 +52,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerValue
@@ -77,6 +75,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,8 +108,8 @@ import com.zenzeros.kimon.ui.components.KimonWorkspace
 import com.zenzeros.kimon.ui.components.MorphingActionIcon
 import com.zenzeros.kimon.ui.components.MorphingActionIconState
 import com.zenzeros.kimon.ui.components.expressiveForwardNavTransition
-import com.zenzeros.kimon.ui.components.expressivePagerPageDepth
 import com.zenzeros.kimon.ui.components.expressivePopNavTransition
+import com.zenzeros.kimon.ui.components.expressiveTopLevelTransition
 import com.zenzeros.kimon.ui.focus.FocusScreen
 import com.zenzeros.kimon.ui.navigation.KimonNavKey
 import com.zenzeros.kimon.ui.plan.PlanScreen
@@ -235,13 +234,12 @@ fun KimonApp(
     val sleepTabs = remember { listOf(KimonTab.SLEEP, KimonTab.STEPS) }
     val enabledTabs = if (activeWorkspace == KimonWorkspace.FOCUS) focusTabs else sleepTabs
 
-    val focusPagerState = rememberPagerState(initialPage = 0, pageCount = { focusTabs.size })
-    val sleepPagerState = rememberPagerState(initialPage = 0, pageCount = { sleepTabs.size })
     var focusTabIndex by remember { mutableIntStateOf(0) }
     var sleepTabIndex by remember { mutableIntStateOf(0) }
+    val tabStateHolder = rememberSaveableStateHolder()
 
     val selectedTabIndex = if (activeWorkspace == KimonWorkspace.FOCUS) focusTabIndex else sleepTabIndex
-    val currentPagerState = if (activeWorkspace == KimonWorkspace.FOCUS) focusPagerState else sleepPagerState
+    val activeTab = enabledTabs.getOrNull(selectedTabIndex) ?: enabledTabs.first()
     val setSelectedTabIndex: (Int) -> Unit = { newIndex ->
         if (activeWorkspace == KimonWorkspace.FOCUS) {
             focusTabIndex = newIndex
@@ -258,13 +256,11 @@ fun KimonApp(
             "sleep" -> {
                 activeWorkspace = KimonWorkspace.SLEEP
                 sleepTabIndex = 0
-                sleepPagerState.scrollToPage(0)
                 onNavTargetHandled()
             }
             "steps" -> {
                 activeWorkspace = KimonWorkspace.SLEEP
                 sleepTabIndex = 1
-                sleepPagerState.scrollToPage(1)
                 onNavTargetHandled()
             }
             else -> onNavTargetHandled()
@@ -296,15 +292,6 @@ fun KimonApp(
     // Handle back press from other tabs to return to workspace root tab
     BackHandler(enabled = !isSettingsOpen && !drawerState.isOpen && selectedTabIndex != 0) {
         setSelectedTabIndex(0)
-        coroutineScope.launch {
-            currentPagerState.animateScrollToPage(
-                0,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        }
     }
 
     val currentSettings = rememberUpdatedState(settingsState)
@@ -500,42 +487,23 @@ fun KimonApp(
                             }
                         }
 
-                        // 2. Workspace-Scoped Pre-warmed Pagers (Focus & Sleep spaces)
-                        val workspaceEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-                        val workspaceSpatial = spring<Float>(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        )
+                        // 2. Material 3 Fade-Through Top-Level Destination Container
                         AnimatedContent(
-                            targetState = activeWorkspace,
-                            transitionSpec = {
-                                (fadeIn(workspaceEffects) + scaleIn(workspaceSpatial, initialScale = 0.97f)) togetherWith
-                                    (fadeOut(workspaceEffects) + scaleOut(workspaceSpatial, targetScale = 0.97f))
-                            },
+                            targetState = activeTab,
+                            transitionSpec = { expressiveTopLevelTransition() },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
-                            label = "workspaceContentTransition"
-                        ) { workspace ->
-                            val pagerState = if (workspace == KimonWorkspace.FOCUS) focusPagerState else sleepPagerState
-                            val workspaceTabs = if (workspace == KimonWorkspace.FOCUS) focusTabs else sleepTabs
-
-                            HorizontalPager(
-                                state = pagerState,
-                                beyondViewportPageCount = 1,
-                                userScrollEnabled = false,
-                                modifier = Modifier.fillMaxSize()
-                            ) { page ->
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .expressivePagerPageDepth(pagerState, page)
-                                ) {
-                                    when (workspaceTabs.getOrNull(page)) {
+                            label = "topLevelTabTransition"
+                        ) { tab ->
+                            tabStateHolder.SaveableStateProvider(key = tab) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    when (tab) {
                                         KimonTab.SLEEP -> SleepScreen(showStepCounter = false)
                                         KimonTab.STEPS -> StepScreen()
                                         KimonTab.PLAN -> PlanScreen(
                                             isAddingTask = isPlanAddingTask,
+                                            focusDurationMinutes = settingsState.workDurationMinutes,
                                             onOpenAddTask = { isPlanAddingTask = true },
                                             onDismissAddTask = { isPlanAddingTask = false }
                                         )
@@ -556,18 +524,8 @@ fun KimonApp(
                                             onNavigateToFocus = {
                                                 activeWorkspace = KimonWorkspace.FOCUS
                                                 focusTabIndex = 0
-                                                coroutineScope.launch {
-                                                    focusPagerState.animateScrollToPage(
-                                                        0,
-                                                        animationSpec = spring(
-                                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                                            stiffness = Spring.StiffnessMediumLow
-                                                        )
-                                                    )
-                                                }
                                             }
                                         )
-                                        null -> {}
                                     }
                                 }
                             }
@@ -853,15 +811,6 @@ fun KimonApp(
                                                     }
                                                     if (!isSelected) {
                                                         setSelectedTabIndex(index)
-                                                        coroutineScope.launch {
-                                                            currentPagerState.animateScrollToPage(
-                                                                index,
-                                                                animationSpec = spring(
-                                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                                    stiffness = Spring.StiffnessMediumLow
-                                                                )
-                                                            )
-                                                        }
                                                     } else if (tab == KimonTab.FOCUS && isTimerActive && showNavOverride) {
                                                         showNavOverride = false
                                                     }
@@ -1086,17 +1035,21 @@ fun KimonApp(
                     }
                 }
 
-                // 2. Instant Settings Overlay (Slides in without tearing down main tabs)
+                // 2. Crisp Non-Bouncy Shared-Axis X Settings Overlay
+                val settingsSlideSpec = spring<IntOffset>(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
                 AnimatedVisibility(
                     visible = isSettingsOpen,
                     enter = slideInHorizontally(
-                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                        initialOffsetX = { it }
-                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                        animationSpec = settingsSlideSpec,
+                        initialOffsetX = { it / 5 }
+                    ) + fadeIn(animationSpec = tween(210)),
                     exit = slideOutHorizontally(
-                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                        targetOffsetX = { it }
-                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                        animationSpec = settingsSlideSpec,
+                        targetOffsetX = { it / 5 }
+                    ) + fadeOut(animationSpec = tween(140)),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     Box(
@@ -1110,21 +1063,12 @@ fun KimonApp(
                             )
                     ) {
                         if (settingsBackStack.isNotEmpty()) {
-                            val navSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
-                            val navScaleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-                            val navEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                             NavDisplay(
                                 backStack = settingsBackStack,
                                 entryProvider = settingsEntryProvider,
-                                transitionSpec = {
-                                    expressiveForwardNavTransition(navSpatialSpec, navScaleSpec, navEffectsSpec)
-                                },
-                                popTransitionSpec = {
-                                    expressivePopNavTransition(navSpatialSpec, navScaleSpec, navEffectsSpec)
-                                },
-                                predictivePopTransitionSpec = {
-                                    expressivePopNavTransition(navSpatialSpec, navScaleSpec, navEffectsSpec)
-                                },
+                                transitionSpec = { expressiveForwardNavTransition() },
+                                popTransitionSpec = { expressivePopNavTransition() },
+                                predictivePopTransitionSpec = { expressivePopNavTransition() },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
