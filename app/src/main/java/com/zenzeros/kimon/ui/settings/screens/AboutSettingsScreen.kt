@@ -8,13 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,24 +17,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,11 +39,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -65,17 +53,14 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.zenzeros.kimon.R
-import com.zenzeros.kimon.update.UpdateChecker
 import com.zenzeros.kimon.ui.components.bouncyScroll
-import kotlinx.coroutines.launch
-import com.zenzeros.kimon.ui.theme.CustomColors
-import com.zenzeros.kimon.ui.theme.CustomColors.listItemColors
-import com.zenzeros.kimon.ui.theme.CustomColors.topBarColors
-import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.bottomListItemShape
-import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.middleListItemShape
-import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.singleListItemShape
-import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.topListItemShape
+import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
+import com.zenzeros.kimon.ui.settings.components.SettingsNavListItem
+import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
+import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.heroCardShape
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
+import com.zenzeros.kimon.update.UpdateChecker
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -96,6 +81,7 @@ fun AboutSettingsScreen(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val cookieShape = MaterialShapes.Cookie7Sided.toShape()
     val squircleShape = MaterialShapes.Cookie12Sided.toShape()
@@ -141,152 +127,149 @@ fun AboutSettingsScreen(
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(horizontal = 16.dp)
         ) {
-            // --- 1. Vivi-Music Styled Big Header & Subtitle Pill ---
+            // --- 1. Expressive Brand Hero Card ---
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp, bottom = 14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = heroCardShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(R.mipmap.ic_launcher)
-                            .build(),
-                        contentDescription = "Kimon app icon",
-                        contentScale = ContentScale.Crop,
+                    Column(
                         modifier = Modifier
-                            .size(96.dp)
-                            .clip(squircleShape)
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text(
-                        text = "KIMON",
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 44.sp,
-                            letterSpacing = 2.5.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Version Pill Badge with Border
-                    Row(
-                        modifier = Modifier
-                            .border(
-                                width = 1.5.dp,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                                shape = CircleShape
-                            )
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_sparkles),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(R.mipmap.ic_launcher)
+                                .build(),
+                            contentDescription = "Kimon app icon",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(84.dp)
+                                .clip(squircleShape)
                         )
+
+                        Spacer(modifier = Modifier.height(14.dp))
 
                         Text(
-                            text = "v$versionName • Material 3 Expressive",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
+                            text = "KIMON",
+                            style = MaterialTheme.typography.displaySmall.copy(
+                                fontFamily = LocalAppFonts.current.topBarTitle,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 36.sp,
+                                letterSpacing = 2.sp
                             ),
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_sparkles),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "v$versionName · Material 3 Expressive",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.5.sp
+                                    )
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        // Support Pills (UPI & Buy a Coffee)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    openUpiPayment(context, UPI_ID, "zenzeros")
+                                },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                contentColor = MaterialTheme.colorScheme.onTertiary,
+                                modifier = Modifier.height(38.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.currency_rupee_upi),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Text(
+                                        text = "UPI",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    openUrl(context, BUYMEACOFFEE_URL)
+                                },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.height(38.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_buymeacoffee),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Text(
+                                        text = "Coffee",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            // --- 2. Action Badges Row (UPI, Coffee) ---
+            // --- 2. Developer Section ---
             item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // UPI Badge
-                    Surface(
-                        onClick = { openUpiPayment(context, UPI_ID, "zenzeros") },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.currency_rupee_upi),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "UPI",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-
-                    // Coffee Badge
-                    Surface(
-                        onClick = { openUrl(context, BUYMEACOFFEE_URL) },
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                        modifier = Modifier.height(36.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_buymeacoffee),
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "Coffee",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-            }
-
-            // --- 3. DEVELOPER SECTION ---
-            item {
-                Text(
-                    text = "Developer",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
-                    ),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 4.dp)
-                )
+                SettingsSectionHeader(title = "Developer")
             }
 
             item {
-                AboutItem(
-                    icon = null,
-                    customIconContent = {
+                SettingsNavListItem(
+                    title = "zenzeros",
+                    subtitle = "Lead Developer",
+                    subtitleColor = MaterialTheme.colorScheme.primary,
+                    customLeadingContent = {
                         AsyncImage(
                             model = ImageRequest.Builder(context)
                                 .data(GITHUB_AVATAR_URL)
@@ -301,87 +284,85 @@ fun AboutSettingsScreen(
                                 .clip(cookieShape)
                         )
                     },
-                    title = "zenzeros",
-                    subtitle = "Lead Developer",
-                    subtitleColor = MaterialTheme.colorScheme.primary,
-                    shape = singleListItemShape,
+                    index = 0,
+                    count = 1,
                     isExternal = true,
                     onClick = { openUrl(context, GITHUB_PROFILE_URL) }
                 )
             }
 
-            // --- 4. COMMUNITY SECTION ---
+            // --- 3. Community Section ---
             item {
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = "Community",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
-                    ),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 4.dp)
-                )
+                SettingsSectionHeader(title = "Community")
             }
 
             item {
-                AboutItem(
-                    icon = R.drawable.ic_telegram,
+                SettingsNavListItem(
                     title = "Support Group",
                     subtitle = "t.me/zenzer0s_support",
-                    shape = topListItemShape,
+                    iconRes = R.drawable.ic_telegram,
+                    iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    index = 0,
+                    count = 3,
                     isExternal = true,
                     onClick = { openUrl(context, TELEGRAM_SUPPORT_URL) }
                 )
             }
 
             item {
-                AboutItem(
-                    icon = R.drawable.ic_github,
+                SettingsNavListItem(
                     title = "GitHub Repository",
                     subtitle = "github.com/zenzer0s/kimon",
-                    shape = middleListItemShape,
+                    iconRes = R.drawable.ic_github,
+                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    index = 1,
+                    count = 3,
                     isExternal = true,
                     onClick = { openUrl(context, GITHUB_REPO_URL) }
                 )
             }
 
             item {
-                AboutItem(
-                    icon = R.drawable.ic_badge_check,
+                SettingsNavListItem(
                     title = "Contribute & Feedback",
                     subtitle = "github.com/zenzer0s/kimon/issues",
-                    shape = bottomListItemShape,
+                    iconRes = R.drawable.ic_badge_check,
+                    iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    index = 2,
+                    count = 3,
                     isExternal = true,
                     onClick = { openUrl(context, GITHUB_ISSUES_URL) }
                 )
             }
 
-            // --- 5. APP INFO SECTION ---
+            // --- 4. App Info Section ---
             item {
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = "App Info",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp
-                    ),
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 6.dp, top = 6.dp, bottom = 4.dp)
-                )
+                SettingsSectionHeader(title = "App info")
             }
 
             item {
-                AboutItem(
-                    icon = R.drawable.deployed_app_update,
+                SettingsNavListItem(
                     title = stringResource(R.string.update_check_title),
                     subtitle = if (isCheckingUpdate) {
                         stringResource(R.string.update_checking)
                     } else {
                         "Latest stable release from GitHub"
                     },
-                    shape = topListItemShape,
-                    isExternal = false,
+                    iconRes = R.drawable.deployed_app_update,
+                    iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    index = 0,
+                    count = 4,
+                    trailingContent = if (isCheckingUpdate) {
+                        {
+                            LoadingIndicator(modifier = Modifier.size(26.dp))
+                        }
+                    } else {
+                        null
+                    },
                     onClick = {
                         if (!isCheckingUpdate) {
                             isCheckingUpdate = true
@@ -411,123 +392,46 @@ fun AboutSettingsScreen(
             }
 
             item {
-                AboutItem(
-                    icon = R.drawable.ic_download,
+                SettingsNavListItem(
                     title = "Installed Date",
                     subtitle = installedDate,
-                    shape = middleListItemShape,
-                    isExternal = false,
+                    iconRes = R.drawable.ic_download,
+                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    index = 1,
+                    count = 4,
                     onClick = null
                 )
             }
 
             item {
-                AboutItem(
-                    icon = R.drawable.ic_hash,
+                SettingsNavListItem(
                     title = "Version",
                     subtitle = "$versionName ($versionCode)",
-                    shape = middleListItemShape,
-                    isExternal = false,
+                    iconRes = R.drawable.ic_hash,
+                    iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    index = 2,
+                    count = 4,
                     onClick = null
                 )
             }
 
             item {
-                AboutItem(
-                    icon = R.drawable.ic_trophy,
+                SettingsNavListItem(
                     title = "License",
                     subtitle = "PolyForm Noncommercial 1.0.0",
-                    shape = bottomListItemShape,
+                    iconRes = R.drawable.ic_trophy,
+                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    index = 3,
+                    count = 4,
                     isExternal = true,
-                    onClick = { openUrl(context, GITHUB_REPO_URL + "/blob/master/LICENSE.md") }
+                    onClick = { openUrl(context, "$GITHUB_REPO_URL/blob/master/LICENSE.md") }
                 )
             }
 
             item { Spacer(Modifier.height(32.dp)) }
-        }
-    }
-}
-
-@Composable
-private fun AboutItem(
-    icon: Int?,
-    title: String,
-    subtitle: String,
-    shape: Shape,
-    modifier: Modifier = Modifier,
-    customIconContent: (@Composable () -> Unit)? = null,
-    iconTint: Color = MaterialTheme.colorScheme.primary,
-    iconContainerColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    isExternal: Boolean = false,
-    onClick: (() -> Unit)? = null
-) {
-    Surface(
-        shape = shape,
-        color = listItemColors.containerColor,
-        border = CustomColors.cardBorder,
-        onClick = { onClick?.invoke() },
-        enabled = onClick != null,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (customIconContent != null) {
-                customIconContent()
-            } else if (icon != null) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .background(
-                            color = iconContainerColor,
-                            shape = CircleShape
-                        )
-                ) {
-                    Icon(
-                        painter = painterResource(icon),
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 15.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 12.5.sp,
-                        lineHeight = 16.sp
-                    ),
-                    color = subtitleColor
-                )
-            }
-
-            if (isExternal && onClick != null) {
-                Icon(
-                    painter = painterResource(R.drawable.open_in_new_icon),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(16.dp)
-                )
-            }
         }
     }
 }
@@ -538,7 +442,7 @@ private fun openUrl(context: Context, url: String) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         Toast.makeText(context, "Could not open link: $url", Toast.LENGTH_SHORT).show()
     }
 }
@@ -550,8 +454,7 @@ private fun openUpiPayment(context: Context, upiId: String, name: String) {
         val chooser = Intent.createChooser(upiIntent, "Select UPI App to Pay")
         chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(chooser)
-    } catch (e: Exception) {
-        // Fallback: Copy UPI ID to clipboard & notify user
+    } catch (_: Exception) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         val clip = ClipData.newPlainText("UPI ID", upiId)
         clipboard?.setPrimaryClip(clip)

@@ -3,6 +3,7 @@
 package com.zenzeros.kimon.ui.settings.components
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zenzeros.kimon.R
-import com.zenzeros.kimon.ui.theme.CustomColors.listItemColors
+import com.zenzeros.kimon.ui.theme.CustomColors.cardContainerColor
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
 
 @Composable
@@ -76,13 +77,17 @@ fun KimonSettingsTopAppBar(
                 pressedShape = RoundedCornerShape(12.dp)
             ),
             colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = listItemColors.containerColor
+                containerColor = cardContainerColor,
+                contentColor = MaterialTheme.colorScheme.onSurface
             ),
-            modifier = Modifier.padding(start = 8.dp)
+            modifier = Modifier
+                .padding(start = 8.dp)
+                .size(40.dp)
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_chevron_left),
-                contentDescription = stringResource(R.string.back)
+                contentDescription = stringResource(R.string.back),
+                modifier = Modifier.size(22.dp)
             )
         }
     }

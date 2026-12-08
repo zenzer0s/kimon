@@ -2,7 +2,10 @@
 
 package com.zenzeros.kimon.ui.settings.screens
 
-import androidx.compose.foundation.background
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,67 +14,49 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
-import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.settings.SettingsSwitchItem
 import com.zenzeros.kimon.ui.settings.SettingsUiState
+import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
 import com.zenzeros.kimon.ui.settings.components.MinuteInputField
 import com.zenzeros.kimon.ui.settings.components.MinutesInputTransformation3Digits
 import com.zenzeros.kimon.ui.settings.components.SessionPreviewCard
-import com.zenzeros.kimon.ui.theme.CustomColors
-import com.zenzeros.kimon.ui.theme.CustomColors.cardBorder
+import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
+import com.zenzeros.kimon.ui.settings.components.SettingsStepperListItem
+import com.zenzeros.kimon.ui.settings.components.SettingsSwitchListItem
 import com.zenzeros.kimon.ui.theme.CustomColors.listItemColors
-import com.zenzeros.kimon.ui.theme.CustomColors.switchColors
-import com.zenzeros.kimon.ui.theme.CustomColors.topBarColors
-import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.bottomListItemShape
-import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.cardShape
-import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.middleListItemShape
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.segmentedListItemShapes
-import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.topListItemShape
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.ToggleButton
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import com.zenzeros.kimon.ui.theme.LocalAppFonts
 
 @Composable
 fun TimerSettingsScreen(
@@ -92,6 +77,7 @@ fun TimerSettingsScreen(
 ) {
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
     val isLongBreakEnabled = state.longBreakEnabled
 
     val focusTimeState = rememberTextFieldState(state.workDurationMinutes.toString())
@@ -118,8 +104,6 @@ fun TimerSettingsScreen(
             onSetLongBreak(num)
         }
     }
-
-    val context = androidx.compose.ui.platform.LocalContext.current
 
     val switchItems = remember(
         state.autoStartBreaks,
@@ -156,11 +140,12 @@ fun TimerSettingsScreen(
                 description = R.string.settings_dnd_desc,
                 onClick = { enabled ->
                     if (enabled) {
-                        val notificationManager = context.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                        val notificationManager =
+                            context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                         if (notificationManager != null && !notificationManager.isNotificationPolicyAccessGranted) {
                             try {
-                                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-                            } catch (e: Exception) {
+                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                            } catch (_: Exception) {
                                 // Ignored
                             }
                         }
@@ -177,7 +162,7 @@ fun TimerSettingsScreen(
         topBar = {
             KimonSettingsTopAppBar(
                 title = stringResource(R.string.title_focus_settings),
-                subtitle = "Durations, breaks & automation",
+                subtitle = "Durations, clock & automation",
                 onBack = onBack,
                 scrollBehavior = scrollBehavior
             )
@@ -195,118 +180,124 @@ fun TimerSettingsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Spacer(Modifier.height(6.dp))
+            // ==========================================
+            // 1. Durations + Live Session Preview
+            // ==========================================
+            SettingsSectionHeader(
+                title = "Durations",
+                topPadding = 4.dp
+            )
 
-            // ==========================================
-            // 1. Triple Horizontal Minute Input Fields (Compact, No Scroll)
-            // ==========================================
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // 1.1 Focus Duration
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.mode_focus),
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.5.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    MinuteInputField(
-                        state = focusTimeState,
-                        enabled = true,
-                        shape = RoundedCornerShape(
-                            topStart = topListItemShape.topStart,
-                            bottomStart = topListItemShape.topStart,
-                            topEnd = topListItemShape.bottomStart,
-                            bottomEnd = topListItemShape.bottomStart
-                        ),
-                        inputTransformation = MinutesInputTransformation3Digits,
-                        imeAction = ImeAction.Next
-                    )
-                }
+                MinuteInputField(
+                    state = focusTimeState,
+                    enabled = true,
+                    label = stringResource(R.string.mode_focus),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = RoundedCornerShape(
+                        topStart = 24.dp,
+                        bottomStart = 24.dp,
+                        topEnd = 6.dp,
+                        bottomEnd = 6.dp
+                    ),
+                    inputTransformation = MinutesInputTransformation3Digits,
+                    imeAction = ImeAction.Next,
+                    modifier = Modifier.weight(1f)
+                )
 
-                // 1.2 Short Break Duration
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.mode_short_break),
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.5.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    MinuteInputField(
-                        state = shortBreakState,
-                        enabled = true,
-                        shape = RoundedCornerShape(middleListItemShape.topStart),
-                        imeAction = ImeAction.Next
-                    )
-                }
+                MinuteInputField(
+                    state = shortBreakState,
+                    enabled = true,
+                    label = stringResource(R.string.mode_short_break),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = RoundedCornerShape(6.dp),
+                    imeAction = ImeAction.Next,
+                    modifier = Modifier.weight(1f)
+                )
 
-                // 1.3 Long Break Duration
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.mode_long_break),
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.5.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    MinuteInputField(
-                        state = longBreakState,
-                        enabled = true,
-                        shape = RoundedCornerShape(
-                            topStart = bottomListItemShape.topStart,
-                            bottomStart = bottomListItemShape.topStart,
-                            topEnd = bottomListItemShape.bottomStart,
-                            bottomEnd = bottomListItemShape.bottomStart
-                        ),
-                        imeAction = ImeAction.Done
-                    )
-                }
+                MinuteInputField(
+                    state = longBreakState,
+                    enabled = isLongBreakEnabled,
+                    label = stringResource(R.string.mode_long_break),
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    shape = RoundedCornerShape(
+                        topStart = 6.dp,
+                        bottomStart = 6.dp,
+                        topEnd = 24.dp,
+                        bottomEnd = 24.dp
+                    ),
+                    imeAction = ImeAction.Done,
+                    modifier = Modifier.weight(1f)
+                )
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
+
+            SessionPreviewCard(
+                pomodoros = state.sessionsBeforeLongBreak,
+                focusMinutes = state.workDurationMinutes,
+                shortBreakMinutes = state.shortBreakMinutes,
+                longBreakMinutes = state.longBreakMinutes,
+                isLongBreakEnabled = isLongBreakEnabled
+            )
 
             // ==========================================
-            // Clock Style Selector (Dial vs Flip Card)
+            // 2. Cycle Configuration
             // ==========================================
-            Text(
-                text = "Clock style",
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
+            SettingsSectionHeader(title = stringResource(R.string.section_configuration))
+
+            SettingsStepperListItem(
+                title = stringResource(R.string.label_pomodoros),
+                subtitle = "Sessions before long break",
+                valueText = state.sessionsBeforeLongBreak.toString(),
+                iconRes = R.drawable.ic_focus,
+                iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                canDecrement = state.sessionsBeforeLongBreak > 1,
+                canIncrement = state.sessionsBeforeLongBreak < 12,
+                onDecrement = { onSetSessionsBeforeLongBreak(state.sessionsBeforeLongBreak - 1) },
+                onIncrement = { onSetSessionsBeforeLongBreak(state.sessionsBeforeLongBreak + 1) },
+                index = 0,
+                count = 2
             )
+
+            SettingsSwitchListItem(
+                title = stringResource(R.string.label_long_break),
+                subtitle = "Extended rest after every ${state.sessionsBeforeLongBreak} sessions",
+                iconRes = R.drawable.ic_auto_break,
+                checked = isLongBreakEnabled,
+                activeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                activeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                index = 1,
+                count = 2,
+                onCheckedChange = onToggleLongBreakEnabled
+            )
+
+            // ==========================================
+            // 3. Clock Style
+            // ==========================================
+            SettingsSectionHeader(title = "Clock style")
 
             val isDial = state.clockStyle == "DIAL"
             val clockGroupCount = if (isDial) 2 else 1
-            val clockOptions = listOf("DIAL" to "Dial", "FLIP" to "Flip", "WAVY" to "Wavy Ring")
+            val clockOptions = remember {
+                listOf("DIAL" to "Dial", "FLIP" to "Flip", "WAVY" to "Wavy Ring")
+            }
             val currentClockIndex = clockOptions.indexOfFirst { it.first == state.clockStyle }.coerceAtLeast(0)
 
             SegmentedListItem(
                 content = {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
                     ) {
                         clockOptions.forEachIndexed { optIndex, (styleKey, title) ->
                             val isSelected = currentClockIndex == optIndex
@@ -319,6 +310,12 @@ fun TimerSettingsScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .semantics { role = Role.RadioButton },
+                                colors = ToggleButtonDefaults.toggleButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
                                 shapes = when (optIndex) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                     clockOptions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -326,7 +323,8 @@ fun TimerSettingsScreen(
                                 }
                             ) {
                                 Text(
-                                    title,
+                                    text = title,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -339,285 +337,42 @@ fun TimerSettingsScreen(
             )
 
             if (isDial) {
-                SegmentedListItem(
-                    trailingContent = {
-                        Switch(
-                            checked = state.dialTickAnimation,
-                            onCheckedChange = null,
-                            thumbContent = {
-                                if (state.dialTickAnimation) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.check),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize),
-                                    )
-                                } else {
-                                    Icon(
-                                        painter = painterResource(R.drawable.clear),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize),
-                                    )
-                                }
-                            },
-                            colors = switchColors
-                        )
-                    },
-                    shapes = segmentedListItemShapes(1, clockGroupCount),
-                    colors = listItemColors,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleDialTickAnimation(!state.dialTickAnimation)
-                    }
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_dial_tick_motion),
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // ==========================================
-            // 2. SECTION: Configuration (Pomodoros stepper & Long break switch)
-            // ==========================================
-            Text(
-                text = stringResource(R.string.section_configuration),
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
-            )
-
-            // 2.1 Pomodoros Stepper Item
-            SegmentedListItem(
-                trailingContent = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                if (state.sessionsBeforeLongBreak > 1) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSetSessionsBeforeLongBreak(state.sessionsBeforeLongBreak - 1)
-                                }
-                            },
-                            enabled = state.sessionsBeforeLongBreak > 1,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_remove),
-                                contentDescription = "Decrease",
-                                modifier = Modifier.size(16.dp),
-                                tint = if (state.sessionsBeforeLongBreak > 1) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant
-                            )
-                        }
-
-                        Text(
-                            text = state.sessionsBeforeLongBreak.toString(),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 8.dp)
-                        )
-
-                        IconButton(
-                            onClick = {
-                                if (state.sessionsBeforeLongBreak < 12) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSetSessionsBeforeLongBreak(state.sessionsBeforeLongBreak + 1)
-                                }
-                            },
-                            enabled = state.sessionsBeforeLongBreak < 12,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_add),
-                                contentDescription = "Increase",
-                                modifier = Modifier.size(16.dp),
-                                tint = if (state.sessionsBeforeLongBreak < 12) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant
-                            )
-                        }
-                    }
-                },
-                shapes = segmentedListItemShapes(0, 2),
-                colors = listItemColors,
-                onClick = {}
-            ) {
-                Text(
-                    text = stringResource(R.string.label_pomodoros),
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp
+                SettingsSwitchListItem(
+                    title = stringResource(R.string.settings_dial_tick_motion),
+                    subtitle = stringResource(R.string.settings_dial_tick_motion_desc),
+                    checked = state.dialTickAnimation,
+                    index = 1,
+                    count = clockGroupCount,
+                    onCheckedChange = onToggleDialTickAnimation
                 )
             }
 
-            // 2.2 Long Break Switch Item
-            SegmentedListItem(
-                trailingContent = {
-                    Switch(
-                        checked = isLongBreakEnabled,
-                        onCheckedChange = null,
-                        thumbContent = {
-                            if (isLongBreakEnabled) {
-                                Icon(
-                                    painter = painterResource(R.drawable.check),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize),
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(R.drawable.clear),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(SwitchDefaults.IconSize),
-                                )
-                            }
-                        },
-                        colors = switchColors
-                    )
-                },
-                shapes = segmentedListItemShapes(1, 2),
-                colors = listItemColors,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleLongBreakEnabled(!isLongBreakEnabled)
-                }
-            ) {
-                Text(
-                    text = stringResource(R.string.label_long_break),
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 15.sp
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
             // ==========================================
-            // 3. SECTION: Session preview
+            // 4. Automation & Focus
             // ==========================================
-            Text(
-                text = stringResource(R.string.section_session_preview),
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
-            )
-
-            SessionPreviewCard(
-                pomodoros = state.sessionsBeforeLongBreak,
-                focusMinutes = state.workDurationMinutes,
-                shortBreakMinutes = state.shortBreakMinutes,
-                longBreakMinutes = state.longBreakMinutes,
-                isLongBreakEnabled = isLongBreakEnabled
-            )
-
-            Spacer(Modifier.height(18.dp))
-
-            // ==========================================
-            // 4. SECTION: Automation & Behavior
-            // ==========================================
-            Text(
-                text = stringResource(R.string.settings_section_automation),
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
-            )
+            SettingsSectionHeader(title = stringResource(R.string.settings_section_automation))
 
             switchItems.forEachIndexed { index, item ->
-                val itemShape = when {
-                    switchItems.size == 1 -> cardShape
-                    index == 0 -> topListItemShape
-                    index == switchItems.size - 1 -> bottomListItemShape
-                    else -> middleListItemShape
-                }
-                Surface(
-                    shape = itemShape,
-                    color = listItemColors.containerColor,
-                    border = CustomColors.cardBorder,
-                    onClick = {
-                        if (item.enabled) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            item.onClick(!item.checked)
-                        }
+                SettingsSwitchListItem(
+                    title = stringResource(item.label),
+                    subtitle = stringResource(item.description),
+                    iconRes = item.icon,
+                    checked = item.checked,
+                    enabled = item.enabled,
+                    activeContainerColor = if (index % 2 == 0) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.tertiaryContainer
                     },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(item.icon),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp)
-                        )
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(item.label),
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 15.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(item.description),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 12.5.sp,
-                                    lineHeight = 16.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        Switch(
-                            checked = item.checked,
-                            enabled = item.enabled,
-                            onCheckedChange = null,
-                            thumbContent = {
-                                if (item.checked) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.check),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize),
-                                    )
-                                } else {
-                                    Icon(
-                                        painter = painterResource(R.drawable.clear),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize),
-                                    )
-                                }
-                            },
-                            colors = switchColors
-                        )
-                    }
-                }
+                    activeContentColor = if (index % 2 == 0) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    },
+                    index = index,
+                    count = switchItems.size,
+                    onCheckedChange = item.onClick
+                )
             }
 
             Spacer(Modifier.height(28.dp))

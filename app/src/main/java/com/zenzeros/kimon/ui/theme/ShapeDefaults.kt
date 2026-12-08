@@ -7,53 +7,70 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
-import androidx.compose.material3.MaterialTheme.shapes
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 
 object KimonShapeDefaults {
+    private val OuterCorner = 24.dp
+    private val InnerCorner = 4.dp
+
     val topListItemShape: RoundedCornerShape
-        @Composable get() =
-            RoundedCornerShape(
-                topStart = shapes.large.topStart,
-                topEnd = shapes.large.topEnd,
-                bottomStart = shapes.extraSmall.bottomStart,
-                bottomEnd = shapes.extraSmall.bottomStart
-            )
+        @Composable get() = RoundedCornerShape(
+            topStart = OuterCorner,
+            topEnd = OuterCorner,
+            bottomStart = InnerCorner,
+            bottomEnd = InnerCorner
+        )
 
     val middleListItemShape: RoundedCornerShape
-        @Composable get() = RoundedCornerShape(shapes.extraSmall.topStart)
+        @Composable get() = RoundedCornerShape(InnerCorner)
 
     val bottomListItemShape: RoundedCornerShape
-        @Composable get() =
-            RoundedCornerShape(
-                topStart = shapes.extraSmall.topStart,
-                topEnd = shapes.extraSmall.topEnd,
-                bottomStart = shapes.large.bottomStart,
-                bottomEnd = shapes.large.bottomEnd
-            )
+        @Composable get() = RoundedCornerShape(
+            topStart = InnerCorner,
+            topEnd = InnerCorner,
+            bottomStart = OuterCorner,
+            bottomEnd = OuterCorner
+        )
 
     val singleListItemShape: CornerBasedShape
-        @Composable get() = shapes.large
+        @Composable get() = RoundedCornerShape(OuterCorner)
 
     val cardShape: CornerBasedShape
-        @Composable get() = shapes.large
+        @Composable get() = RoundedCornerShape(OuterCorner)
+
+    val heroCardShape: CornerBasedShape
+        @Composable get() = RoundedCornerShape(28.dp)
 
     @Composable
     fun segmentedListItemShapes(
         index: Int,
         count: Int,
-        singleElement: Boolean = count == 1
-    ): ListItemShapes =
-        ListItemDefaults.segmentedShapes(
-            index,
-            count,
-            ListItemDefaults.shapes(
-                shape = if (singleElement) shapes.large else shapes.extraSmall,
-                selectedShape = shapes.extraLargeIncreased,
-                pressedShape = shapes.extraLargeIncreased,
-                focusedShape = shapes.large,
-                hoveredShape = shapes.extraLarge,
-                draggedShape = shapes.extraLargeIncreased
+        singleElement: Boolean = count <= 1
+    ): ListItemShapes {
+        val baseShape = when {
+            singleElement || count <= 1 -> RoundedCornerShape(OuterCorner)
+            index == 0 -> RoundedCornerShape(
+                topStart = OuterCorner,
+                topEnd = OuterCorner,
+                bottomStart = InnerCorner,
+                bottomEnd = InnerCorner
             )
+            index == count - 1 -> RoundedCornerShape(
+                topStart = InnerCorner,
+                topEnd = InnerCorner,
+                bottomStart = OuterCorner,
+                bottomEnd = OuterCorner
+            )
+            else -> RoundedCornerShape(InnerCorner)
+        }
+        return ListItemDefaults.shapes(
+            shape = baseShape,
+            selectedShape = RoundedCornerShape(OuterCorner),
+            pressedShape = RoundedCornerShape(16.dp),
+            focusedShape = RoundedCornerShape(OuterCorner),
+            hoveredShape = RoundedCornerShape(20.dp),
+            draggedShape = RoundedCornerShape(OuterCorner)
         )
+    }
 }

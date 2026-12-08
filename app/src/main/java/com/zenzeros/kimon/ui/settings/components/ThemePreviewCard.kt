@@ -1,6 +1,14 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.zenzeros.kimon.ui.settings.components
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,25 +25,30 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zenzeros.kimon.R
 import com.zenzeros.kimon.ui.theme.AppTheme
 
 @Composable
@@ -55,14 +68,18 @@ fun ThemePreviewCard(
         else -> theme.getLightColorScheme()
     }
 
-    val selectionColor = MaterialTheme.colorScheme.primary
-    val borderWidth = if (isSelected) 3.dp else 1.dp
-    val borderColor = if (isSelected) selectionColor else Color.Transparent
-    val elevation = if (isSelected) 8.dp else 2.dp
+    val ringColor by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "themeSwatchRing"
+    )
+    val outerShape = RoundedCornerShape(22.dp)
+    val innerShape = RoundedCornerShape(17.dp)
+    val checkBadgeShape = MaterialShapes.Cookie7Sided.toShape()
 
     Column(
         modifier = modifier
-            .width(100.dp)
+            .width(102.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -70,111 +87,189 @@ fun ThemePreviewCard(
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Theme preview card
         Box(
             modifier = Modifier
-                .size(width = 90.dp, height = 140.dp)
-                .shadow(
-                    elevation = elevation,
-                    shape = RoundedCornerShape(12.dp),
-                    ambientColor = if (isSelected) selectionColor.copy(alpha = 0.3f) else Color.Black.copy(alpha = 0.2f),
-                    spotColor = if (isSelected) selectionColor.copy(alpha = 0.3f) else Color.Black.copy(alpha = 0.2f),
-                )
-                .clip(RoundedCornerShape(12.dp))
-                .background(colorScheme.surface)
+                .size(width = 96.dp, height = 144.dp)
+                .clip(outerShape)
                 .border(
-                    width = borderWidth,
-                    color = borderColor,
-                    shape = RoundedCornerShape(12.dp)
-                ),
+                    width = if (isSelected) 2.5.dp else 0.dp,
+                    color = ringColor,
+                    shape = outerShape
+                )
+                .padding(if (isSelected) 4.dp else 2.dp)
+                .clip(innerShape)
+                .background(colorScheme.surfaceContainerLow)
         ) {
-            // Inner content
+            // Miniature Kimon UI preview (Hero + Tertiary Card + Vibrant Floating Dock & FAB)
             Column(
                 modifier = Modifier
                     .matchParentSize()
-                    .padding(if (isSelected) 3.dp else 1.dp)
-                    .clip(RoundedCornerShape(if (isSelected) 9.dp else 11.dp))
-                    .background(colorScheme.background)
                     .padding(8.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                // Top bar simulation
-                Box(
+                // Mini primaryContainer Hero Card
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(16.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colorScheme.surfaceVariant)
-                )
-
-                // Middle section - card with toggle
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(32.dp),
-                    color = colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(6.dp),
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(colorScheme.primaryContainer)
+                        .padding(7.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .width(26.dp)
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(colorScheme.onPrimaryContainer.copy(alpha = 0.5f))
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        // Toggle representation
                         Box(
                             modifier = Modifier
-                                .size(width = 24.dp, height = 12.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .width(34.dp)
+                                .height(10.dp)
+                                .clip(CircleShape)
                                 .background(colorScheme.primary)
                         )
-                        // Accent indicator
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
+                                .size(14.dp)
                                 .clip(CircleShape)
-                                .background(colorScheme.tertiary)
+                                .background(colorScheme.primary.copy(alpha = 0.25f))
                         )
                     }
                 }
 
-                // Bottom section - button simulation
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(14.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colorScheme.surfaceVariant)
-                )
-
-                // Bottom accent dot
+                // Mini tertiaryContainer + surface row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(10.dp)
+                            .weight(1f)
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(colorScheme.tertiaryContainer)
+                            .padding(5.dp),
+                        contentAlignment = Alignment.BottomStart
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(16.dp)
+                                .height(5.dp)
+                                .clip(CircleShape)
+                                .background(colorScheme.tertiary)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(colorScheme.secondaryContainer)
+                            .padding(5.dp),
+                        contentAlignment = Alignment.BottomStart
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(16.dp)
+                                .height(5.dp)
+                                .clip(CircleShape)
+                                .background(colorScheme.secondary)
+                        )
+                    }
+                }
+
+                // Mini Floating Dock + Companion Tertiary FAB
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(18.dp)
                             .clip(CircleShape)
-                            .background(colorScheme.secondary)
+                            .background(colorScheme.primaryContainer)
+                            .padding(horizontal = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(colorScheme.primary)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(colorScheme.onPrimaryContainer.copy(alpha = 0.4f))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(colorScheme.onPrimaryContainer.copy(alpha = 0.4f))
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(colorScheme.tertiary)
+                    )
+                }
+            }
+
+            // Expressive selected Cookie checkmark badge
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isSelected,
+                enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                    scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.6f),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                    scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.6f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(checkBadgeShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_check),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(13.dp)
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        // Theme name
         Text(
             text = stringResource(theme.titleRes),
-            style = MaterialTheme.typography.bodySmall,
-            fontSize = 11.sp,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 12.sp,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+            ),
             color = if (isSelected) {
                 MaterialTheme.colorScheme.primary
             } else {
-                MaterialTheme.colorScheme.onSurface
+                MaterialTheme.colorScheme.onSurfaceVariant
             },
             textAlign = TextAlign.Center,
             maxLines = 2,

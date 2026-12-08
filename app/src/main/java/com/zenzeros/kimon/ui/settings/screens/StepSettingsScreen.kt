@@ -2,9 +2,7 @@
 
 package com.zenzeros.kimon.ui.settings.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,41 +10,38 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
-import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -56,15 +51,14 @@ import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.settings.SettingsUiState
-import com.zenzeros.kimon.ui.theme.CustomColors.cardBorder
-import com.zenzeros.kimon.ui.theme.CustomColors.cardContainerColor
+import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
+import com.zenzeros.kimon.ui.settings.components.SettingsInfoBanner
+import com.zenzeros.kimon.ui.settings.components.SettingsNavListItem
+import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
+import com.zenzeros.kimon.ui.settings.components.SettingsStepperListItem
 import com.zenzeros.kimon.ui.theme.CustomColors.listItemColors
-import com.zenzeros.kimon.ui.theme.CustomColors.topBarColors
-import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.cardShape
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.segmentedListItemShapes
-import com.zenzeros.kimon.ui.theme.LocalAppFonts
 import java.text.NumberFormat
-import java.util.Locale
 
 @Composable
 fun StepSettingsScreen(
@@ -74,11 +68,12 @@ fun StepSettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
     val kimonApp = context.applicationContext as KimonApplication
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
 
-    val isSensorAvailable = kimonApp.stepCounterManager.isSensorAvailable()
+    val isSensorAvailable = remember { kimonApp.stepCounterManager.isSensorAvailable() }
     var hasPermission by remember { mutableStateOf(kimonApp.stepCounterManager.hasPermission()) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -91,13 +86,29 @@ fun StepSettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val stepPresets = remember {
+        listOf(5000 to "5k", 8000 to "8k", 10000 to "10k", 12000 to "12k")
+    }
+    val formattedGoal = remember(state.dailyStepGoal, locale) {
+        NumberFormat.getNumberInstance(locale).format(state.dailyStepGoal)
+    }
+
+    val isRunning = isSensorAvailable && state.stepCounterEnabled && hasPermission
+    val isWarning = !isSensorAvailable || !hasPermission
+    val statusText = when {
+        !isSensorAvailable -> "Unavailable"
+        isRunning -> "Active"
+        !hasPermission -> "Needs access"
+        else -> "Paused"
+    }
+
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
     Scaffold(
         topBar = {
             KimonSettingsTopAppBar(
                 title = stringResource(R.string.settings_section_step),
-                subtitle = "Daily goal & pedometer sensor",
+                subtitle = "Daily target & pedometer sensor",
                 onBack = onBack,
                 scrollBehavior = scrollBehavior
             )
@@ -115,152 +126,110 @@ fun StepSettingsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Spacer(Modifier.height(6.dp))
-
             // ==========================================
-            // CATEGORY 1: STEP TARGET (GOAL)
+            // 1. Daily Step Target
             // ==========================================
-            Text(
-                text = stringResource(R.string.settings_section_step_goal),
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)
+            SettingsSectionHeader(
+                title = stringResource(R.string.settings_section_step_goal),
+                topPadding = 4.dp
             )
 
-            // Daily Step Goal Stepper
+            SettingsStepperListItem(
+                title = stringResource(R.string.settings_step_goal),
+                subtitle = "500-step increments",
+                valueText = formattedGoal,
+                iconRes = R.drawable.ic_steps,
+                iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                canDecrement = state.dailyStepGoal > 1000,
+                canIncrement = state.dailyStepGoal < 50000,
+                onDecrement = { onSetDailyStepGoal(state.dailyStepGoal - 500) },
+                onIncrement = { onSetDailyStepGoal(state.dailyStepGoal + 500) },
+                index = 0,
+                count = 2
+            )
+
             SegmentedListItem(
-                leadingContent = {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_steps),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                },
-                trailingContent = {
+                content = {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
                     ) {
-                        IconButton(
-                            onClick = {
-                                if (state.dailyStepGoal > 1000) {
+                        stepPresets.forEachIndexed { idx, (steps, label) ->
+                            val isSelected = state.dailyStepGoal == steps
+                            ToggleButton(
+                                checked = isSelected,
+                                onCheckedChange = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSetDailyStepGoal(state.dailyStepGoal - 500)
+                                    onSetDailyStepGoal(steps)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .semantics { role = Role.RadioButton },
+                                colors = ToggleButtonDefaults.toggleButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                shapes = when (idx) {
+                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                    stepPresets.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                                 }
-                            },
-                            enabled = state.dailyStepGoal > 1000,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_remove),
-                                contentDescription = "Decrease",
-                                modifier = Modifier.size(16.dp),
-                                tint = if (state.dailyStepGoal > 1000) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant
-                            )
-                        }
-
-                        Text(
-                            text = NumberFormat.getNumberInstance(LocalLocale.current.platformLocale).format(state.dailyStepGoal),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.5.sp,
-                                fontFamily = LocalAppFonts.current.topBarTitle
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-
-                        IconButton(
-                            onClick = {
-                                if (state.dailyStepGoal < 50000) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSetDailyStepGoal(state.dailyStepGoal + 500)
-                                }
-                            },
-                            enabled = state.dailyStepGoal < 50000,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_add),
-                                contentDescription = "Increase",
-                                modifier = Modifier.size(16.dp),
-                                tint = if (state.dailyStepGoal < 50000) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outlineVariant
-                            )
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 },
-                shapes = segmentedListItemShapes(0, 1),
                 colors = listItemColors,
-                onClick = {}
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_step_goal),
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 15.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // ==========================================
-            // CATEGORY 2: SENSOR & HARDWARE
-            // ==========================================
-            Text(
-                text = stringResource(R.string.settings_section_step_sensor),
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)
+                shapes = segmentedListItemShapes(1, 2)
             )
 
-            SegmentedListItem(
-                leadingContent = {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_steps),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                },
-                trailingContent = {
-                    val statusText = when {
-                        !isSensorAvailable -> "Unavailable"
-                        state.stepCounterEnabled && hasPermission -> "Active"
-                        !hasPermission -> "Needs Permission"
-                        else -> "Paused"
-                    }
-                    val isRunning = isSensorAvailable && state.stepCounterEnabled && hasPermission
+            // ==========================================
+            // 2. Sensor & Hardware
+            // ==========================================
+            SettingsSectionHeader(title = stringResource(R.string.settings_section_step_sensor))
 
+            SettingsNavListItem(
+                title = stringResource(R.string.settings_step_sensor_title),
+                subtitle = stringResource(R.string.settings_step_sensor_desc),
+                iconRes = R.drawable.ic_steps,
+                iconContainerColor = if (isRunning) {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                iconContentColor = if (isRunning) {
+                    MaterialTheme.colorScheme.onTertiaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                index = 0,
+                count = 1,
+                onClick = null,
+                trailingContent = {
+                    val pillBg = when {
+                        isRunning -> MaterialTheme.colorScheme.tertiaryContainer
+                        isWarning -> MaterialTheme.colorScheme.errorContainer
+                        else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    }
+                    val pillFg = when {
+                        isRunning -> MaterialTheme.colorScheme.onTertiaryContainer
+                        isWarning -> MaterialTheme.colorScheme.onErrorContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                     Surface(
                         shape = CircleShape,
-                        color = if (isRunning) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
+                        color = pillBg
                     ) {
                         Text(
                             text = statusText,
@@ -268,88 +237,23 @@ fun StepSettingsScreen(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 11.5.sp
                             ),
-                            color = if (isRunning) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            color = pillFg,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
                         )
                     }
-                },
-                shapes = segmentedListItemShapes(0, 1),
-                colors = listItemColors,
-                onClick = {}
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_step_sensor_title),
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 15.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_step_sensor_desc),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 12.5.sp,
-                            lineHeight = 16.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
-            }
+            )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(18.dp))
 
             // ==========================================
-            // INFO CARD (PRIVACY & HARDWARE METHOD - MONOCHROME)
+            // 3. Hardware Info Banner
             // ==========================================
-            Surface(
-                shape = cardShape,
-                color = cardContainerColor,
-                border = cardBorder,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_steps),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-
-                        Text(
-                            text = stringResource(R.string.settings_step_info_title),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 15.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-
-                    Text(
-                        text = stringResource(R.string.settings_step_info_desc),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            SettingsInfoBanner(
+                iconRes = R.drawable.ic_steps,
+                title = stringResource(R.string.settings_step_info_title),
+                description = stringResource(R.string.settings_step_info_desc)
+            )
 
             Spacer(Modifier.height(28.dp))
         }
