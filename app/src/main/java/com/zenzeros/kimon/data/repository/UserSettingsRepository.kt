@@ -55,6 +55,8 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         val HEALTH_CONNECT_SYNC_ENABLED = booleanPreferencesKey("health_connect_sync_enabled")
         val SLEEP_GOAL_MINUTES = intPreferencesKey("sleep_goal_minutes")
         val SLEEP_SCHEDULED_MODE = booleanPreferencesKey("sleep_scheduled_mode")
+        val SLEEP_SUMMARY_NOTIFICATION_ENABLED = booleanPreferencesKey("sleep_summary_notification_enabled")
+        val BEDTIME_REMINDER_ENABLED = booleanPreferencesKey("bedtime_reminder_enabled")
         val TARGET_BEDTIME_HOUR = intPreferencesKey("target_bedtime_hour")
         val TARGET_BEDTIME_MINUTE = intPreferencesKey("target_bedtime_minute")
         val TARGET_WAKE_HOUR = intPreferencesKey("target_wake_hour")
@@ -63,6 +65,12 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         // Step Tracker
         val STEP_COUNTER_ENABLED = booleanPreferencesKey("step_counter_enabled")
         val DAILY_STEP_GOAL = intPreferencesKey("daily_step_goal")
+        val STEP_GOAL_NOTIFICATION_ENABLED = booleanPreferencesKey("step_goal_notification_enabled")
+
+        // Habit Tracker
+        val HABIT_REMINDER_ENABLED = booleanPreferencesKey("habit_reminder_enabled")
+        val HABIT_REMINDER_HOUR = intPreferencesKey("habit_reminder_hour")
+        val HABIT_REMINDER_MINUTE = intPreferencesKey("habit_reminder_minute")
     }
 
     // --- Flows ---
@@ -189,6 +197,14 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         prefs[PreferencesKeys.SLEEP_SCHEDULED_MODE] ?: true
     }
 
+    val sleepSummaryNotificationEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[PreferencesKeys.SLEEP_SUMMARY_NOTIFICATION_ENABLED] ?: true
+    }
+
+    val bedtimeReminderEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[PreferencesKeys.BEDTIME_REMINDER_ENABLED] ?: false
+    }
+
     val targetBedtimeHour: Flow<Int> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.TARGET_BEDTIME_HOUR] ?: 23
     }
@@ -213,6 +229,22 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         prefs[PreferencesKeys.DAILY_STEP_GOAL] ?: 8000
     }
 
+    val stepGoalNotificationEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[PreferencesKeys.STEP_GOAL_NOTIFICATION_ENABLED] ?: true
+    }
+
+    val habitReminderEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[PreferencesKeys.HABIT_REMINDER_ENABLED] ?: false
+    }
+
+    val habitReminderHour: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[PreferencesKeys.HABIT_REMINDER_HOUR] ?: 20
+    }
+
+    val habitReminderMinute: Flow<Int> = context.dataStore.data.map { prefs ->
+        prefs[PreferencesKeys.HABIT_REMINDER_MINUTE] ?: 0
+    }
+
     // --- Setters ---
     suspend fun setStepCounterEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[PreferencesKeys.STEP_COUNTER_ENABLED] = enabled }
@@ -220,6 +252,29 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
 
     suspend fun setDailyStepGoal(goal: Int) {
         context.dataStore.edit { prefs -> prefs[PreferencesKeys.DAILY_STEP_GOAL] = goal }
+    }
+
+    suspend fun setStepGoalNotificationEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[PreferencesKeys.STEP_GOAL_NOTIFICATION_ENABLED] = enabled }
+    }
+
+    suspend fun setSleepSummaryNotificationEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[PreferencesKeys.SLEEP_SUMMARY_NOTIFICATION_ENABLED] = enabled }
+    }
+
+    suspend fun setBedtimeReminderEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[PreferencesKeys.BEDTIME_REMINDER_ENABLED] = enabled }
+    }
+
+    suspend fun setHabitReminderEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[PreferencesKeys.HABIT_REMINDER_ENABLED] = enabled }
+    }
+
+    suspend fun setHabitReminderTime(hour: Int, minute: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[PreferencesKeys.HABIT_REMINDER_HOUR] = hour.coerceIn(0, 23)
+            prefs[PreferencesKeys.HABIT_REMINDER_MINUTE] = minute.coerceIn(0, 59)
+        }
     }
 
     suspend fun setSleepGoalMinutes(minutes: Int) {

@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 interface PomodoroSettingsProvider {
@@ -52,10 +53,31 @@ interface DndController {
     fun restoreDnd()
 }
 
+enum class TimerNotificationAction {
+    PAUSE,
+    RESUME,
+    STOP
+}
+
 interface TimerServiceController {
+    val notificationActions: Flow<TimerNotificationAction>
+        get() = emptyFlow()
+
     fun start(remainingSeconds: Int, totalSeconds: Int, modeLabel: String, modeName: String)
+    fun start(
+        remainingSeconds: Int,
+        totalSeconds: Int,
+        modeLabel: String,
+        modeName: String,
+        sessionStartTimeMs: Long,
+        tagId: Long?
+    ) = start(remainingSeconds, totalSeconds, modeLabel, modeName)
+
     fun pause()
     fun stop()
+    fun notifyCompleted(modeLabel: String) {}
+    fun cancelCompletionAlert() {}
+    fun markSessionHandledByUi(sessionStartTimeMs: Long) {}
     fun currentState(): TimerServiceState
     fun activeTargetEndTimeMs(): Long
 }
@@ -209,16 +231,20 @@ class AndroidPomodoroAlarmController(
 }
 
 class AndroidDndController(private val context: Context) : DndController {
-    private var previousDndFilter: Int = NotificationManager.INTERRUPTION_FILTER_ALL
-    @Volatile private var dndFilterApplied: Boolean = false
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     override fun enableFocusDnd() {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (!nm.isNotificationPolicyAccessGranted) return
         try {
-            previousDndFilter = nm.currentInterruptionFilter
+            // Only snapshot the user's original filter if we haven't already applied Focus DND.
+            if (!prefs.getBoolean(KEY_DND_APPLIED, false)) {
+                prefs.edit()
+                    .putInt(KEY_PREV_FILTER, nm.currentInterruptionFilter)
+                    .putBoolean(KEY_DND_APPLIED, true)
+                    .apply()
+            }
             nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-            dndFilterApplied = true
         } catch (_: Exception) {
             // Ignored
         }
@@ -226,25 +252,54 @@ class AndroidDndController(private val context: Context) : DndController {
 
     override fun restoreDnd() {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        if (dndFilterApplied && nm.isNotificationPolicyAccessGranted) {
+        if (prefs.getBoolean(KEY_DND_APPLIED, false) && nm.isNotificationPolicyAccessGranted) {
+            val previousFilter = prefs.getInt(KEY_PREV_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL)
             try {
-                nm.setInterruptionFilter(previousDndFilter)
+                nm.setInterruptionFilter(previousFilter)
             } catch (_: Exception) {
                 // Ignored
             }
-            dndFilterApplied = false
+            prefs.edit().putBoolean(KEY_DND_APPLIED, false).apply()
         }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "kimon_dnd_prefs"
+        private const val KEY_DND_APPLIED = "dnd_filter_applied"
+        private const val KEY_PREV_FILTER = "previous_dnd_filter"
     }
 }
 
 class AndroidTimerServiceController(private val context: Context) : TimerServiceController {
+    override val notificationActions: Flow<TimerNotificationAction> = PomodoroTimerService.notificationActions
+
     override fun start(remainingSeconds: Int, totalSeconds: Int, modeLabel: String, modeName: String) {
+        start(
+            remainingSeconds = remainingSeconds,
+            totalSeconds = totalSeconds,
+            modeLabel = modeLabel,
+            modeName = modeName,
+            sessionStartTimeMs = 0L,
+            tagId = null
+        )
+    }
+
+    override fun start(
+        remainingSeconds: Int,
+        totalSeconds: Int,
+        modeLabel: String,
+        modeName: String,
+        sessionStartTimeMs: Long,
+        tagId: Long?
+    ) {
         PomodoroTimerService.startTimer(
             context = context,
             remainingSeconds = remainingSeconds,
             totalSeconds = totalSeconds,
             modeLabel = modeLabel,
-            modeName = modeName
+            modeName = modeName,
+            sessionStartTimeMs = sessionStartTimeMs,
+            tagId = tagId
         )
     }
 
@@ -254,6 +309,18 @@ class AndroidTimerServiceController(private val context: Context) : TimerService
 
     override fun stop() {
         PomodoroTimerService.stopTimer(context)
+    }
+
+    override fun notifyCompleted(modeLabel: String) {
+        PomodoroTimerService.postCompletionNotification(context, modeLabel)
+    }
+
+    override fun cancelCompletionAlert() {
+        PomodoroTimerService.cancelCompletionNotification(context)
+    }
+
+    override fun markSessionHandledByUi(sessionStartTimeMs: Long) {
+        PomodoroTimerService.markSessionHandledByUi(sessionStartTimeMs)
     }
 
     override fun currentState(): TimerServiceState = PomodoroTimerService.timerState.value

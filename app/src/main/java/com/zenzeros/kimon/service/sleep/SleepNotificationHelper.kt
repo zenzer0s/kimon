@@ -1,19 +1,11 @@
 package com.zenzeros.kimon.service.sleep
 
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
-import com.zenzeros.kimon.MainActivity
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
+import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -21,44 +13,31 @@ import java.util.Locale
 
 object SleepNotificationHelper {
 
-    private const val CHANNEL_ID = "sleep_summary_channel"
-    private const val NOTIFICATION_ID = 2001
+    private const val PREFS_NAME = "kimon_sleep_notif_prefs"
+    private const val KEY_LAST_SUMMARY_DATE = "last_summary_date"
 
-    fun createNotificationChannel(context: Context) {
-        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-
-        // Summary Channel
-        val summaryChannel = NotificationChannel(
-            CHANNEL_ID,
-            "Sleep Summaries",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "Notifications for last night's sleep duration and schedule"
-            enableVibration(true)
-        }
-        notificationManager.createNotificationChannel(summaryChannel)
-    }
-
-    fun sendSleepSummaryNotification(context: Context, session: SleepSessionEntity) {
+    fun sendSleepSummaryNotification(
+        context: Context,
+        session: SleepSessionEntity,
+        sleepGoalMinutes: Int = 480
+    ) {
         if (session.durationMinutes <= 0) return
+        if (!KimonNotificationChannels.hasNotificationPermission(context)) return
 
-        // Check POST_NOTIFICATIONS permission on Android 13+
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                return
-            }
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getString(KEY_LAST_SUMMARY_DATE, null) == session.dateString) {
+            return
         }
 
-        createNotificationChannel(context)
+        KimonNotificationChannels.registerAll(context)
 
         val timeFormatter = DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault())
         val zone = ZoneId.systemDefault()
         val startTimeStr = Instant.ofEpochMilli(session.startTimeEpochMs).atZone(zone).format(timeFormatter)
         val endTimeStr = Instant.ofEpochMilli(session.endTimeEpochMs).atZone(zone).format(timeFormatter)
 
-        val hours = session.durationMinutes / 60
-        val mins = session.durationMinutes % 60
-        val durationStr = if (hours > 0) "${hours}h ${mins}m" else "${mins}m"
+        val durationStr = formatDuration(session.durationMinutes)
+        val goalStr = formatDuration(sleepGoalMinutes.toLong())
 
         val qualityRating = when {
             session.qualityScore >= 85 -> "Optimal"
@@ -67,25 +46,25 @@ object SleepNotificationHelper {
             else -> "Low"
         }
 
-        val title = "Last Night's Sleep: $durationStr"
-        val contentText = "Slept at $startTimeStr • Woke up at $endTimeStr"
-        val expandedText = "Total Duration: $durationStr ($qualityRating • ${session.qualityScore}%)\n" +
-                "Slept at: $startTimeStr\n" +
-                "Woke up at: $endTimeStr"
-
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("navigate_to", "sleep")
-        }
-
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            NOTIFICATION_ID,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val title = context.getString(R.string.notif_sleep_summary_title, durationStr)
+        val contentText = context.getString(R.string.notif_sleep_summary_body, startTimeStr, endTimeStr)
+        val expandedText = context.getString(
+            R.string.notif_sleep_summary_expanded,
+            durationStr,
+            qualityRating,
+            session.qualityScore,
+            goalStr,
+            startTimeStr,
+            endTimeStr
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val pendingIntent = KimonNotificationChannels.createDeepLinkPendingIntent(
+            context = context,
+            destination = KimonNotificationChannels.DEST_SLEEP,
+            requestCode = KimonNotificationChannels.NOTIF_SLEEP_SUMMARY
+        )
+
+        val notification = NotificationCompat.Builder(context, KimonNotificationChannels.CHANNEL_SLEEP_SUMMARY)
             .setSmallIcon(R.drawable.ic_moon)
             .setContentTitle(title)
             .setContentText(contentText)
@@ -97,9 +76,49 @@ object SleepNotificationHelper {
             .build()
 
         try {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-        } catch (e: SecurityException) {
-            // Permission not granted
+            NotificationManagerCompat.from(context).notify(KimonNotificationChannels.NOTIF_SLEEP_SUMMARY, notification)
+            prefs.edit().putString(KEY_LAST_SUMMARY_DATE, session.dateString).apply()
+        } catch (_: SecurityException) {
+            // Permission revoked
+        }
+    }
+
+    fun sendBedtimeReminderNotification(context: Context, sleepGoalMinutes: Int = 480) {
+        if (!KimonNotificationChannels.hasNotificationPermission(context)) return
+
+        KimonNotificationChannels.registerAll(context)
+
+        val goalStr = formatDuration(sleepGoalMinutes.toLong())
+        val pendingIntent = KimonNotificationChannels.createDeepLinkPendingIntent(
+            context = context,
+            destination = KimonNotificationChannels.DEST_SLEEP,
+            requestCode = KimonNotificationChannels.NOTIF_SLEEP_BEDTIME
+        )
+
+        val notification = NotificationCompat.Builder(context, KimonNotificationChannels.CHANNEL_SLEEP_REMINDER)
+            .setSmallIcon(R.drawable.ic_bed)
+            .setContentTitle(context.getString(R.string.notif_sleep_bedtime_title))
+            .setContentText(context.getString(R.string.notif_sleep_bedtime_body, goalStr))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(KimonNotificationChannels.NOTIF_SLEEP_BEDTIME, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked
+        }
+    }
+
+    private fun formatDuration(totalMinutes: Long): String {
+        val hours = totalMinutes / 60
+        val mins = totalMinutes % 60
+        return when {
+            hours > 0 && mins > 0 -> "${hours}h ${mins}m"
+            hours > 0 -> "${hours}h"
+            else -> "${mins}m"
         }
     }
 }

@@ -15,11 +15,13 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
+import com.zenzeros.kimon.service.step.StepCounterService
 import com.zenzeros.kimon.ui.KimonApp
 import com.zenzeros.kimon.update.UpdateChecker
 import com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider
 import com.zenzeros.kimon.widget.LastNightSleepWidgetProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -63,6 +65,21 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingNavTarget = intent.getStringExtra(EXTRA_NAVIGATE_TO)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Starting a `health` foreground service is always allowed while an Activity is started.
+        lifecycleScope.launch(Dispatchers.IO) {
+            val kimonApp = applicationContext as? KimonApplication ?: return@launch
+            try {
+                if (kimonApp.userSettingsRepository.stepCounterEnabled.first() &&
+                    kimonApp.stepCounterManager.hasPermission()
+                ) {
+                    StepCounterService.start(kimonApp)
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     override fun onResume() {

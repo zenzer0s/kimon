@@ -1,16 +1,24 @@
 package com.zenzeros.kimon.service
 
+import android.app.AlarmManager
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
-import com.zenzeros.kimon.MainActivity
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
+import com.zenzeros.kimon.data.local.entity.FocusSessionEntity
+import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
+import com.zenzeros.kimon.service.pomodoro.TimerNotificationAction
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,8 +26,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class PomodoroTimerService : Service() {
@@ -27,12 +39,15 @@ class PomodoroTimerService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var countdownJob: Job? = null
     private var targetEndTimeMs: Long = 0L
+    private var activeSessionStartTimeMs: Long = 0L
+    private var activeTagId: Long? = null
+    private var isInForeground: Boolean = false
     private lateinit var notificationManager: NotificationManager
 
     override fun onCreate() {
         super.onCreate()
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        createNotificationChannel()
+        KimonNotificationChannels.registerAll(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -42,75 +57,285 @@ class PomodoroTimerService : Service() {
                 val remainingSeconds = intent.getIntExtra(EXTRA_REMAINING_SECONDS, totalSeconds)
                 val modeLabel = intent.getStringExtra(EXTRA_MODE_LABEL) ?: "Focus"
                 val modeName = intent.getStringExtra(EXTRA_MODE_NAME) ?: "FOCUS"
-                startCountdown(remainingSeconds, totalSeconds, modeLabel, modeName)
+                val startMs = intent.getLongExtra(EXTRA_SESSION_START_MS, 0L)
+                val rawTagId = intent.getLongExtra(EXTRA_TAG_ID, -1L)
+                val tagId = rawTagId.takeIf { it > 0L }
+                startCountdown(
+                    remainingSeconds = remainingSeconds,
+                    totalSeconds = totalSeconds,
+                    modeLabel = modeLabel,
+                    modeName = modeName,
+                    sessionStartTimeMs = startMs,
+                    tagId = tagId
+                )
             }
             ACTION_PAUSE -> pauseCountdown()
             ACTION_STOP -> stopCountdown()
+            ACTION_WAKEUP_COMPLETE -> handleWakeupCompletion()
+            ACTION_NOTIFICATION_PAUSE -> {
+                if (_notificationActions.subscriptionCount.value > 0) {
+                    _notificationActions.tryEmit(TimerNotificationAction.PAUSE)
+                } else {
+                    (applicationContext as? KimonApplication)?.dndController?.restoreDnd()
+                    pauseCountdown()
+                }
+            }
+            ACTION_NOTIFICATION_RESUME -> {
+                if (_notificationActions.subscriptionCount.value > 0) {
+                    _notificationActions.tryEmit(TimerNotificationAction.RESUME)
+                } else {
+                    val state = _timerState.value
+                    if (!state.isRunning && state.remainingSeconds > 0) {
+                        startCountdown(
+                            remainingSeconds = state.remainingSeconds,
+                            totalSeconds = state.totalSeconds,
+                            modeLabel = state.modeLabel,
+                            modeName = state.modeName,
+                            sessionStartTimeMs = activeSessionStartTimeMs,
+                            tagId = activeTagId
+                        )
+                    }
+                }
+            }
+            ACTION_NOTIFICATION_STOP -> {
+                if (_notificationActions.subscriptionCount.value > 0) {
+                    _notificationActions.tryEmit(TimerNotificationAction.STOP)
+                } else {
+                    (applicationContext as? KimonApplication)?.dndController?.restoreDnd()
+                    stopCountdown()
+                }
+            }
+            else -> {
+                if (!isInForeground) stopSelf()
+            }
         }
         return START_NOT_STICKY
     }
 
-    private fun startCountdown(remainingSeconds: Int, totalSeconds: Int, modeLabel: String, modeName: String) {
-        targetEndTimeMs = System.currentTimeMillis() + (remainingSeconds * 1000L)
+    private fun startCountdown(
+        remainingSeconds: Int,
+        totalSeconds: Int,
+        modeLabel: String,
+        modeName: String,
+        sessionStartTimeMs: Long,
+        tagId: Long?
+    ) {
+        val now = System.currentTimeMillis()
+        targetEndTimeMs = now + (remainingSeconds * 1000L)
         activeTargetEndTimeMs = targetEndTimeMs
+        activeSessionStartTimeMs = sessionStartTimeMs.takeIf { it > 0L }
+            ?: (targetEndTimeMs - totalSeconds * 1000L)
+        activeTagId = tagId
+
+        cancelCompletionNotification(this)
+
         _timerState.value = TimerServiceState(
             remainingSeconds = remainingSeconds,
             totalSeconds = totalSeconds,
             modeLabel = modeLabel,
             modeName = modeName,
-            isRunning = true
+            isRunning = true,
+            isPaused = false
         )
 
-        startForeground(NOTIFICATION_ID, buildNotification(_timerState.value))
+        val notification = buildOngoingNotification(_timerState.value)
+        try {
+            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            isInForeground = true
+        } catch (_: Exception) {
+            stopSelf()
+            return
+        }
+
+        scheduleWakeupAlarm(remainingSeconds * 1000L)
         scheduleCompletion()
     }
 
     /**
      * The notification renders its own live countdown via [NotificationCompat.Builder.setUsesChronometer],
-     * so the service no longer needs a per-second loop to re-post it. A single suspension until the
-     * target end time is all that's required; [PomodoroViewModel.syncWithWallClock] re-aligns on resume.
+     * so no per-second notify() loop is needed. We pair coroutine suspension with a Doze-safe
+     * [AlarmManager.setAndAllowWhileIdle] wakeup so completion still fires reliably if the screen
+     * sleeps or the Activity is destroyed.
      */
     private fun scheduleCompletion() {
         countdownJob?.cancel()
         countdownJob = serviceScope.launch {
             val remainingMs = (targetEndTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
             delay(remainingMs)
-            activeTargetEndTimeMs = 0L
-            _timerState.value = _timerState.value.copy(remainingSeconds = 0, isRunning = false)
-            notificationManager.notify(NOTIFICATION_ID, buildNotification(_timerState.value, isCompleted = true))
-            stopSelf()
+            completeInBackgroundIfNeeded()
         }
+    }
+
+    private fun handleWakeupCompletion() {
+        val state = _timerState.value
+        if (!state.isRunning) return
+        val remainingMs = targetEndTimeMs - System.currentTimeMillis()
+        if (remainingMs <= 1500L) {
+            countdownJob?.cancel()
+            serviceScope.launch { completeInBackgroundIfNeeded() }
+        }
+    }
+
+    private suspend fun completeInBackgroundIfNeeded() {
+        val state = _timerState.value
+        if (!state.isRunning) return
+
+        cancelWakeupAlarm()
+        val sessionStart = activeSessionStartTimeMs
+        val tagId = activeTagId
+
+        // Yield briefly so an active PomodoroViewModel in the same process handles completion first
+        // (recording session, playing alarm, auto-starting next phase, and posting the alert).
+        delay(400L)
+
+        val alreadyHandled = (sessionStart > 0L && lastUiHandledSessionStartMs == sessionStart) ||
+            !_timerState.value.isRunning
+
+        if (!alreadyHandled) {
+            val kimonApp = applicationContext as? KimonApplication
+            val endTime = System.currentTimeMillis()
+
+            // Restore DND even if Activity was destroyed while timer was running
+            kimonApp?.dndController?.restoreDnd()
+
+            // Persist completed session to Room
+            if (kimonApp != null) {
+                val sessionType = when (state.modeName) {
+                    "SHORT_BREAK" -> "SHORT_BREAK"
+                    "LONG_BREAK" -> "LONG_BREAK"
+                    else -> "POMODORO"
+                }
+                try {
+                    kimonApp.sessionRepository.recordSession(
+                        FocusSessionEntity(
+                            tagId = tagId,
+                            sessionType = sessionType,
+                            startTimeEpochMs = sessionStart.takeIf { it > 0L }
+                                ?: (endTime - state.totalSeconds * 1000L),
+                            endTimeEpochMs = endTime,
+                            targetDurationSeconds = state.totalSeconds,
+                            actualDurationSeconds = state.totalSeconds,
+                            isCompleted = true
+                        )
+                    )
+                } catch (_: Exception) {}
+
+                // Play configured alarm sound & vibration
+                try {
+                    val sound = kimonApp.userSettingsRepository.soundEnabled.first()
+                    val vibration = kimonApp.userSettingsRepository.vibrationEnabled.first()
+                    val headphoneOnly = kimonApp.userSettingsRepository.headphoneMode.first()
+                    val customUri = kimonApp.userSettingsRepository.alarmSoundUri.first()
+                    kimonApp.pomodoroAlarmController.playAlarmAndVibration(
+                        sound = sound,
+                        vibration = vibration,
+                        headphoneOnly = headphoneOnly,
+                        customSoundUri = customUri
+                    )
+                } catch (_: Exception) {}
+            }
+
+            // Post persistent IMPORTANCE_HIGH completion alert on its own ID (survives stopForeground)
+            postCompletionNotification(this, state.modeLabel)
+        }
+
+        targetEndTimeMs = 0L
+        activeTargetEndTimeMs = 0L
+        activeSessionStartTimeMs = 0L
+        activeTagId = null
+        _timerState.value = TimerServiceState()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        isInForeground = false
+        stopSelf()
     }
 
     private fun pauseCountdown() {
         countdownJob?.cancel()
+        cancelWakeupAlarm()
         if (targetEndTimeMs > 0L) {
             val now = System.currentTimeMillis()
             val newRemaining = ((targetEndTimeMs - now + 999L) / 1000L).coerceAtLeast(0L).toInt()
-            _timerState.value = _timerState.value.copy(isRunning = false, remainingSeconds = newRemaining)
+            _timerState.value = _timerState.value.copy(
+                isRunning = false,
+                isPaused = true,
+                remainingSeconds = newRemaining
+            )
         } else {
-            _timerState.value = _timerState.value.copy(isRunning = false)
+            _timerState.value = _timerState.value.copy(isRunning = false, isPaused = true)
         }
         targetEndTimeMs = 0L
         activeTargetEndTimeMs = 0L
-        notificationManager.notify(NOTIFICATION_ID, buildNotification(_timerState.value))
+        if (isInForeground && KimonNotificationChannels.hasNotificationPermission(this)) {
+            notificationManager.notify(NOTIFICATION_ID, buildOngoingNotification(_timerState.value))
+        }
     }
 
     private fun stopCountdown() {
         countdownJob?.cancel()
+        cancelWakeupAlarm()
         targetEndTimeMs = 0L
         activeTargetEndTimeMs = 0L
+        activeSessionStartTimeMs = 0L
+        activeTagId = null
         _timerState.value = TimerServiceState()
         stopForeground(STOP_FOREGROUND_REMOVE)
+        isInForeground = false
         stopSelf()
     }
 
-    private fun buildNotification(state: TimerServiceState, isCompleted: Boolean = false): Notification {
-        val contentIntent = PendingIntent.getActivity(
+    private fun scheduleWakeupAlarm(delayMs: Long) {
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(1_000L)
+        try {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                triggerAt,
+                wakeupPendingIntent()
+            )
+        } catch (_: Exception) {}
+    }
+
+    private fun cancelWakeupAlarm() {
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        try {
+            alarmManager.cancel(wakeupPendingIntent())
+        } catch (_: Exception) {}
+    }
+
+    private fun wakeupPendingIntent(): PendingIntent {
+        val intent = Intent(this, PomodoroTimerService::class.java).apply {
+            action = ACTION_WAKEUP_COMPLETE
+        }
+        return PendingIntent.getService(
             this,
-            0,
-            Intent(this, MainActivity::class.java),
+            KimonNotificationChannels.REQ_FOCUS_WAKEUP,
+            intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun actionPendingIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, PomodoroTimerService::class.java).apply {
+            this.action = action
+        }
+        return PendingIntent.getService(
+            this,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildOngoingNotification(state: TimerServiceState): Notification {
+        val contentIntent = KimonNotificationChannels.createDeepLinkPendingIntent(
+            context = this,
+            destination = KimonNotificationChannels.DEST_FOCUS,
+            requestCode = NOTIFICATION_ID
         )
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -119,79 +344,132 @@ class PomodoroTimerService : Service() {
             .setContentIntent(contentIntent)
             .setOngoing(state.isRunning)
             .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
-        if (state.isRunning && !isCompleted) {
-            // Let the system tick the countdown down to zero. No per-second notify() needed.
+        if (state.isRunning) {
             builder.setContentText(state.modeLabel)
                 .setUsesChronometer(true)
                 .setChronometerCountDown(true)
                 .setWhen(targetEndTimeMs)
                 .setShowWhen(true)
+                .addAction(
+                    R.drawable.ic_pause,
+                    getString(R.string.timer_pause),
+                    actionPendingIntent(ACTION_NOTIFICATION_PAUSE, KimonNotificationChannels.REQ_FOCUS_PAUSE)
+                )
         } else {
             val minutes = state.remainingSeconds / 60
             val seconds = state.remainingSeconds % 60
             val timeString = String.format(Locale.US, "%02d:%02d", minutes, seconds)
-            val contentText = if (isCompleted) {
-                getString(R.string.notification_session_completed, state.modeLabel)
-            } else {
-                getString(R.string.notification_time_remaining, state.modeLabel, timeString)
-            }
-            builder.setContentText(contentText)
+            builder.setContentText(getString(R.string.notif_focus_paused, state.modeLabel, timeString))
                 .setUsesChronometer(false)
                 .setShowWhen(false)
+                .addAction(
+                    R.drawable.ic_start,
+                    getString(R.string.timer_resume),
+                    actionPendingIntent(ACTION_NOTIFICATION_RESUME, KimonNotificationChannels.REQ_FOCUS_RESUME)
+                )
         }
+
+        builder.addAction(
+            R.drawable.ic_stop,
+            getString(R.string.timer_stop),
+            actionPendingIntent(ACTION_NOTIFICATION_STOP, KimonNotificationChannels.REQ_FOCUS_STOP)
+        )
 
         return builder.build()
-    }
-
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.notification_channel_name),
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = getString(R.string.notification_channel_desc)
-        }
-        notificationManager.createNotificationChannel(channel)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
         countdownJob?.cancel()
+        cancelWakeupAlarm()
         serviceScope.cancel()
         activeTargetEndTimeMs = 0L
+        isInForeground = false
         _timerState.value = TimerServiceState()
         super.onDestroy()
     }
 
     companion object {
-        const val CHANNEL_ID = "kimon_pomodoro_timer_channel"
-        const val NOTIFICATION_ID = 1001
+        const val CHANNEL_ID = KimonNotificationChannels.CHANNEL_FOCUS_TIMER
+        const val NOTIFICATION_ID = KimonNotificationChannels.NOTIF_FOCUS_ONGOING
+        const val COMPLETION_NOTIFICATION_ID = KimonNotificationChannels.NOTIF_FOCUS_COMPLETE
 
         const val ACTION_START = "com.zenzeros.kimon.ACTION_START"
         const val ACTION_PAUSE = "com.zenzeros.kimon.ACTION_PAUSE"
         const val ACTION_STOP = "com.zenzeros.kimon.ACTION_STOP"
+        private const val ACTION_WAKEUP_COMPLETE = "com.zenzeros.kimon.ACTION_WAKEUP_COMPLETE"
+        private const val ACTION_NOTIFICATION_PAUSE = "com.zenzeros.kimon.ACTION_NOTIFICATION_PAUSE"
+        private const val ACTION_NOTIFICATION_RESUME = "com.zenzeros.kimon.ACTION_NOTIFICATION_RESUME"
+        private const val ACTION_NOTIFICATION_STOP = "com.zenzeros.kimon.ACTION_NOTIFICATION_STOP"
 
         const val EXTRA_TOTAL_SECONDS = "extra_total_seconds"
         const val EXTRA_REMAINING_SECONDS = "extra_remaining_seconds"
         const val EXTRA_MODE_LABEL = "extra_mode_label"
         const val EXTRA_MODE_NAME = "extra_mode_name"
+        const val EXTRA_SESSION_START_MS = "extra_session_start_ms"
+        const val EXTRA_TAG_ID = "extra_tag_id"
 
         private val _timerState = MutableStateFlow(TimerServiceState())
         val timerState = _timerState.asStateFlow()
 
+        private val _notificationActions = MutableSharedFlow<TimerNotificationAction>(extraBufferCapacity = 4)
+        val notificationActions: SharedFlow<TimerNotificationAction> = _notificationActions.asSharedFlow()
+
+        @Volatile
+        private var lastUiHandledSessionStartMs: Long = 0L
+
         // Exposed so PomodoroViewModel can restore its own targetEndTimeMs after process death.
         var activeTargetEndTimeMs: Long = 0L
             private set
+
+        fun markSessionHandledByUi(sessionStartTimeMs: Long) {
+            lastUiHandledSessionStartMs = sessionStartTimeMs
+        }
+
+        fun postCompletionNotification(context: Context, modeLabel: String) {
+            if (!KimonNotificationChannels.hasNotificationPermission(context)) return
+            KimonNotificationChannels.registerAll(context)
+
+            val contentIntent = KimonNotificationChannels.createDeepLinkPendingIntent(
+                context = context,
+                destination = KimonNotificationChannels.DEST_FOCUS,
+                requestCode = COMPLETION_NOTIFICATION_ID
+            )
+
+            val notification = NotificationCompat.Builder(context, KimonNotificationChannels.CHANNEL_FOCUS_ALERTS)
+                .setSmallIcon(R.drawable.ic_focus)
+                .setContentTitle(context.getString(R.string.notif_focus_complete_title, modeLabel))
+                .setContentText(context.getString(R.string.notif_focus_complete_body))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setAutoCancel(true)
+                .setContentIntent(contentIntent)
+                .build()
+
+            try {
+                NotificationManagerCompat.from(context).notify(COMPLETION_NOTIFICATION_ID, notification)
+            } catch (_: SecurityException) {}
+        }
+
+        fun cancelCompletionNotification(context: Context) {
+            try {
+                NotificationManagerCompat.from(context).cancel(COMPLETION_NOTIFICATION_ID)
+            } catch (_: Exception) {}
+        }
 
         fun startTimer(
             context: Context,
             remainingSeconds: Int,
             totalSeconds: Int,
             modeLabel: String,
-            modeName: String
+            modeName: String,
+            sessionStartTimeMs: Long = 0L,
+            tagId: Long? = null
         ) {
             val intent = Intent(context, PomodoroTimerService::class.java).apply {
                 action = ACTION_START
@@ -199,6 +477,8 @@ class PomodoroTimerService : Service() {
                 putExtra(EXTRA_TOTAL_SECONDS, totalSeconds)
                 putExtra(EXTRA_MODE_LABEL, modeLabel)
                 putExtra(EXTRA_MODE_NAME, modeName)
+                putExtra(EXTRA_SESSION_START_MS, sessionStartTimeMs)
+                if (tagId != null) putExtra(EXTRA_TAG_ID, tagId)
             }
             try {
                 context.startForegroundService(intent)
@@ -231,5 +511,6 @@ data class TimerServiceState(
     val totalSeconds: Int = 25 * 60,
     val modeLabel: String = "Focus",
     val modeName: String = "FOCUS",
-    val isRunning: Boolean = false
+    val isRunning: Boolean = false,
+    val isPaused: Boolean = false
 )

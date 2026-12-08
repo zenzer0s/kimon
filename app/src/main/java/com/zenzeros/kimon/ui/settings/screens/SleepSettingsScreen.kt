@@ -2,8 +2,12 @@
 
 package com.zenzeros.kimon.ui.settings.screens
 
+import android.Manifest
+import android.os.Build
+import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -21,17 +26,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -44,6 +56,7 @@ import androidx.health.connect.client.PermissionController
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.service.health.HealthConnectManager
+import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.settings.SettingsUiEvent
 import com.zenzeros.kimon.ui.settings.SettingsUiState
@@ -57,12 +70,17 @@ import com.zenzeros.kimon.ui.theme.CustomColors.listItemColors
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.segmentedListItemShapes
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun SleepSettingsScreen(
     state: SettingsUiState,
     onToggleHealthConnectSync: (Boolean) -> Unit,
     onSetSleepGoal: (Int) -> Unit,
+    onToggleSleepSummaryNotification: (Boolean) -> Unit = {},
+    onToggleBedtimeReminder: (Boolean) -> Unit = {},
+    onSetBedtimeReminderTime: (Int, Int) -> Unit = { _, _ -> },
     onSyncHealthConnect: (Boolean) -> Unit = {},
     events: Flow<SettingsUiEvent> = emptyFlow(),
     onBack: () -> Unit,
@@ -70,9 +88,29 @@ fun SleepSettingsScreen(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
+    val locale = LocalLocale.current.platformLocale
     val kimonApp = context.applicationContext as KimonApplication
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
+    var showBedtimePicker by remember { mutableStateOf(false) }
+
+    val bedtimeNotifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onToggleBedtimeReminder(true)
+        } else {
+            Toast.makeText(context, "Notification permission required for reminders", Toast.LENGTH_LONG).show()
+            onToggleBedtimeReminder(false)
+        }
+    }
+
+    val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+    val bedtimeLabel = remember(state.bedtimeHour, state.bedtimeMinute, is24Hour, locale) {
+        val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+        LocalTime.of(state.bedtimeHour.coerceIn(0, 23), state.bedtimeMinute.coerceIn(0, 59))
+            .format(DateTimeFormatter.ofPattern(pattern, locale))
+    }
 
     LaunchedEffect(events) {
         events.collect { event ->
@@ -235,7 +273,80 @@ fun SleepSettingsScreen(
                 )
             }
 
+            // ==========================================
+            // 3. Notifications
+            // ==========================================
+            val notifGroupCount = if (state.bedtimeReminderEnabled) 3 else 2
+            SettingsSectionHeader(title = stringResource(R.string.settings_section_notifications))
+
+            SettingsSwitchListItem(
+                title = stringResource(R.string.settings_sleep_summary_notif),
+                subtitle = stringResource(R.string.settings_sleep_summary_notif_desc),
+                iconRes = R.drawable.ic_notifications,
+                checked = state.sleepSummaryNotificationEnabled,
+                index = 0,
+                count = notifGroupCount,
+                onCheckedChange = onToggleSleepSummaryNotification
+            )
+
+            SettingsSwitchListItem(
+                title = stringResource(R.string.settings_bedtime_reminder),
+                subtitle = stringResource(R.string.settings_bedtime_reminder_desc),
+                iconRes = R.drawable.ic_alarm_sound,
+                checked = state.bedtimeReminderEnabled,
+                index = 1,
+                count = notifGroupCount,
+                onCheckedChange = { target ->
+                    if (target && !KimonNotificationChannels.hasNotificationPermission(context) &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ) {
+                        bedtimeNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        onToggleBedtimeReminder(target)
+                    }
+                }
+            )
+
+            if (state.bedtimeReminderEnabled) {
+                SettingsNavListItem(
+                    title = stringResource(R.string.settings_bedtime_time),
+                    subtitle = bedtimeLabel,
+                    iconRes = R.drawable.ic_bed,
+                    index = 2,
+                    count = notifGroupCount,
+                    onClick = { showBedtimePicker = true }
+                )
+            }
+
             Spacer(Modifier.height(28.dp))
         }
+    }
+
+    if (showBedtimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = state.bedtimeHour.coerceIn(0, 23),
+            initialMinute = state.bedtimeMinute.coerceIn(0, 59),
+            is24Hour = is24Hour
+        )
+        AlertDialog(
+            onDismissRequest = { showBedtimePicker = false },
+            title = { Text(stringResource(R.string.settings_bedtime_reminder)) },
+            text = { TimePicker(state = timePickerState) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSetBedtimeReminderTime(timePickerState.hour, timePickerState.minute)
+                        showBedtimePicker = false
+                    }
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBedtimePicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 }

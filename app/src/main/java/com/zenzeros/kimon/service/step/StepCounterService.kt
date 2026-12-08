@@ -1,9 +1,7 @@
 package com.zenzeros.kimon.service.step
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -11,54 +9,55 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
 import com.zenzeros.kimon.KimonApplication
-import com.zenzeros.kimon.MainActivity
 import com.zenzeros.kimon.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.launch
+import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
 import java.text.NumberFormat
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
 class StepCounterService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var trailingUpdateJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
-        createNotificationChannel()
+        KimonNotificationChannels.registerAll(this)
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cachedGoal = prefs.getInt(KEY_CACHED_GOAL, 8000).coerceIn(1000, 50000)
 
         val kimonApp = applicationContext as? KimonApplication
         val initialSteps = kimonApp?.stepCounterManager?.todaySteps?.value ?: 0
-        val initialNotification = buildNotification(initialSteps, 8000)
+        val initialNotification = buildOngoingNotification(initialSteps, cachedGoal)
 
         // Starting a "health" foreground service without ACTIVITY_RECOGNITION throws on
         // Android 14+. Guard so a stale restart (permission revoked) can't crash the process.
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    initialNotification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-                )
+            val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
             } else {
-                startForeground(
-                    NOTIFICATION_ID,
-                    initialNotification,
-                    0
-                )
+                0
             }
-        } catch (e: Exception) {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, initialNotification, fgsType)
+        } catch (_: Exception) {
             stopSelf()
             return
         }
@@ -73,27 +72,56 @@ class StepCounterService : Service() {
             var lastNotifiedSteps = -1
             var lastNotifiedGoal = -1
             var lastNotifyAt = 0L
+
             combine(
                 kimonApp.stepCounterManager.todaySteps,
-                kimonApp.userSettingsRepository.dailyStepGoal
-            ) { steps, goal ->
-                Pair(steps, goal)
-            }.collect { (steps, goal) ->
-                // Redrawing the notification churns SystemUI. Skip updates that don't
-                // change what the user sees meaningfully: only refresh on a goal change,
-                // a >=25 step delta, or once every 2 min at most.
-                val now = System.currentTimeMillis()
-                val goalChanged = goal != lastNotifiedGoal
-                val stepsChanged = kotlin.math.abs(steps - lastNotifiedSteps) >= 25
-                val staleEnough = now - lastNotifyAt >= 120_000L
-                if (lastNotifiedSteps >= 0 && !goalChanged && !(stepsChanged && staleEnough)) {
-                    return@collect
+                kimonApp.userSettingsRepository.dailyStepGoal,
+                kimonApp.userSettingsRepository.stepGoalNotificationEnabled
+            ) { steps, goal, goalNotifEnabled ->
+                Triple(steps, goal, goalNotifEnabled)
+            }.collect { (steps, goal, goalNotifEnabled) ->
+                if (goal != cachedGoal) {
+                    prefs.edit().putInt(KEY_CACHED_GOAL, goal).apply()
                 }
-                lastNotifiedSteps = steps
-                lastNotifiedGoal = goal
-                lastNotifyAt = now
-                val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                notificationManager?.notify(NOTIFICATION_ID, buildNotification(steps, goal))
+
+                // Check once-daily goal milestone celebration
+                if (goalNotifEnabled && goal > 0 && steps >= goal) {
+                    maybePostStepGoalNotification(steps, goal, prefs)
+                }
+
+                val now = System.currentTimeMillis()
+                val isFirstEmit = lastNotifiedSteps < 0
+                val goalChanged = goal != lastNotifiedGoal
+                val resetOrDropped = steps < lastNotifiedSteps
+                val justReachedGoal = steps >= goal && lastNotifiedSteps < goal
+                val significantDelta = kotlin.math.abs(steps - lastNotifiedSteps) >= 25
+                val staleEnough = now - lastNotifyAt >= 60_000L
+
+                val shouldPostNow = isFirstEmit ||
+                    goalChanged ||
+                    resetOrDropped ||
+                    justReachedGoal ||
+                    significantDelta ||
+                    (steps != lastNotifiedSteps && staleEnough)
+
+                if (shouldPostNow) {
+                    trailingUpdateJob?.cancel()
+                    lastNotifiedSteps = steps
+                    lastNotifiedGoal = goal
+                    lastNotifyAt = now
+                    postOngoingUpdate(steps, goal)
+                } else if (steps != lastNotifiedSteps) {
+                    // Schedule a trailing flush so the notification never stays frozen
+                    // at an old count after the user stops walking.
+                    trailingUpdateJob?.cancel()
+                    trailingUpdateJob = serviceScope.launch {
+                        delay(30_000L)
+                        lastNotifiedSteps = steps
+                        lastNotifiedGoal = goal
+                        lastNotifyAt = System.currentTimeMillis()
+                        postOngoingUpdate(steps, goal)
+                    }
+                }
             }
         }
 
@@ -106,6 +134,48 @@ class StepCounterService : Service() {
                 kimonApp.stepCounterManager.loadSavedTodaySteps()
             }
         }
+    }
+
+    private fun postOngoingUpdate(steps: Int, goal: Int) {
+        if (!KimonNotificationChannels.hasNotificationPermission(this)) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        nm?.notify(NOTIFICATION_ID, buildOngoingNotification(steps, goal))
+    }
+
+    private fun maybePostStepGoalNotification(
+        steps: Int,
+        goal: Int,
+        prefs: android.content.SharedPreferences
+    ) {
+        if (!KimonNotificationChannels.hasNotificationPermission(this)) return
+        val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        if (prefs.getString(KEY_LAST_GOAL_NOTIFIED_DATE, null) == today) return
+
+        val locale = Locale.getDefault()
+        val formattedSteps = NumberFormat.getNumberInstance(locale).format(steps)
+        val distanceKm = StepCounterManager.calculateDistanceKm(steps)
+        val calories = StepCounterManager.calculateCaloriesKcal(steps)
+
+        val contentIntent = KimonNotificationChannels.createDeepLinkPendingIntent(
+            context = this,
+            destination = KimonNotificationChannels.DEST_STEPS,
+            requestCode = GOAL_NOTIFICATION_ID
+        )
+
+        val notification = NotificationCompat.Builder(this, KimonNotificationChannels.CHANNEL_STEP_MILESTONE)
+            .setSmallIcon(R.drawable.ic_trophy)
+            .setContentTitle(getString(R.string.notif_step_goal_title))
+            .setContentText(getString(R.string.notif_step_goal_body, formattedSteps, distanceKm, calories))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(this).notify(GOAL_NOTIFICATION_ID, notification)
+            prefs.edit().putString(KEY_LAST_GOAL_NOTIFIED_DATE, today).apply()
+        } catch (_: SecurityException) {}
     }
 
     private fun millisUntilNextMidnight(): Long {
@@ -135,69 +205,56 @@ class StepCounterService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        trailingUpdateJob?.cancel()
         serviceScope.cancel()
         val kimonApp = applicationContext as? KimonApplication
         kimonApp?.stepCounterManager?.stopListening()
     }
 
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.title_step_counter),
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = getString(R.string.settings_step_sensor_desc)
-            setShowBadge(false)
-            enableVibration(false)
-            enableLights(false)
-        }
-        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        notificationManager?.createNotificationChannel(channel)
-    }
-
-    private fun buildNotification(steps: Int, goal: Int): Notification {
-        val openAppIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(MainActivity.EXTRA_NAVIGATE_TO, "steps")
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            openAppIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    private fun buildOngoingNotification(steps: Int, goal: Int): Notification {
+        val pendingIntent = KimonNotificationChannels.createDeepLinkPendingIntent(
+            context = this,
+            destination = KimonNotificationChannels.DEST_STEPS,
+            requestCode = NOTIFICATION_ID
         )
 
-        val formattedSteps = NumberFormat.getNumberInstance(Locale.getDefault()).format(steps)
-        val formattedGoal = NumberFormat.getNumberInstance(Locale.getDefault()).format(goal)
+        val safeGoal = goal.coerceAtLeast(1)
+        val locale = Locale.getDefault()
+        val formattedSteps = NumberFormat.getNumberInstance(locale).format(steps)
+        val formattedGoal = NumberFormat.getNumberInstance(locale).format(safeGoal)
         val distanceKm = StepCounterManager.calculateDistanceKm(steps)
         val calories = StepCounterManager.calculateCaloriesKcal(steps)
+        val pct = ((steps.toFloat() / safeGoal) * 100f).toInt().coerceAtLeast(0)
 
-        val title = "$formattedSteps ${getString(R.string.label_steps)}"
-        val content = "${getString(R.string.label_distance)}: %.1f km • %d kcal • %s: %s".format(
-            Locale.getDefault(),
-            distanceKm,
-            calories,
-            getString(R.string.settings_section_step_goal),
-            formattedGoal
-        )
+        val title = if (steps >= safeGoal) {
+            getString(R.string.notif_step_ongoing_goal_reached, formattedSteps)
+        } else {
+            getString(R.string.notif_step_ongoing_title, formattedSteps, formattedGoal)
+        }
+        val content = String.format(locale, "%.1f km · %d kcal · %d%%", distanceKm, calories, pct)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_steps)
             .setContentTitle(title)
             .setContentText(content)
+            .setProgress(safeGoal, steps.coerceIn(0, safeGoal), false)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(pendingIntent)
             .build()
     }
 
     companion object {
-        private const val CHANNEL_ID = "step_counter_channel"
-        // 2001 = sleep summary, 2002 = (legacy) sleep monitoring - keep distinct
-        private const val NOTIFICATION_ID = 2003
+        private const val CHANNEL_ID = KimonNotificationChannels.CHANNEL_STEP_TRACKER
+        private const val NOTIFICATION_ID = KimonNotificationChannels.NOTIF_STEP_ONGOING
+        private const val GOAL_NOTIFICATION_ID = KimonNotificationChannels.NOTIF_STEP_GOAL
+        private const val PREFS_NAME = "kimon_step_notif_prefs"
+        private const val KEY_CACHED_GOAL = "cached_step_goal"
+        private const val KEY_LAST_GOAL_NOTIFIED_DATE = "last_goal_notified_date"
 
         fun start(context: Context) {
             val intent = Intent(context, StepCounterService::class.java)

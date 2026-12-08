@@ -11,10 +11,12 @@ import com.zenzeros.kimon.service.TimerServiceState
 import com.zenzeros.kimon.service.pomodoro.DndController
 import com.zenzeros.kimon.service.pomodoro.PomodoroAlarmController
 import com.zenzeros.kimon.service.pomodoro.PomodoroSettingsProvider
+import com.zenzeros.kimon.service.pomodoro.TimerNotificationAction
 import com.zenzeros.kimon.service.pomodoro.TimerServiceController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -101,14 +103,21 @@ class PomodoroViewModelTest {
         var serviceState: TimerServiceState = TimerServiceState(),
         var endTimeMs: Long = 0L
     ) : TimerServiceController {
+        val actions = MutableSharedFlow<TimerNotificationAction>(extraBufferCapacity = 4)
+        override val notificationActions: Flow<TimerNotificationAction> = actions
+
         var startCalls = 0
         var pauseCalls = 0
         var stopCalls = 0
+        var completedNotifications = mutableListOf<String>()
+        var cancelCompletionCalls = 0
         override fun start(remainingSeconds: Int, totalSeconds: Int, modeLabel: String, modeName: String) {
             startCalls++
         }
         override fun pause() { pauseCalls++ }
         override fun stop() { stopCalls++ }
+        override fun notifyCompleted(modeLabel: String) { completedNotifications.add(modeLabel) }
+        override fun cancelCompletionAlert() { cancelCompletionCalls++ }
         override fun currentState(): TimerServiceState = serviceState
         override fun activeTargetEndTimeMs(): Long = endTimeMs
     }
@@ -314,6 +323,42 @@ class PomodoroViewModelTest {
         assertEquals(stopCallsBeforeFinish, alarm.stopCalls)
         assertEquals(PomodoroMode.SHORT_BREAK, vm.uiState.value.currentMode)
         assertEquals(TimerStatus.RUNNING, vm.uiState.value.timerStatus)
+        vm.stopTimer()
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun `notification actions sync pause resume stop and completion posts alert`() = runTest {
+        var nowMs = 1_000_000L
+        val service = FakeTimerServiceController()
+        val vm = PomodoroViewModel(
+            sessionRepository = SessionRepository(FakeSessionDao()),
+            tagRepository = TagRepository(FakeTagDao()),
+            settingsProvider = FakeSettingsProvider(workMin = 1),
+            alarmController = FakeAlarmController(),
+            dndController = FakeDndController(),
+            timerServiceController = service,
+            clock = { nowMs }
+        )
+        runCurrent()
+
+        vm.startTimer()
+        runCurrent()
+        assertEquals(TimerStatus.RUNNING, vm.uiState.value.timerStatus)
+
+        service.actions.tryEmit(TimerNotificationAction.PAUSE)
+        runCurrent()
+        assertEquals(TimerStatus.PAUSED, vm.uiState.value.timerStatus)
+
+        service.actions.tryEmit(TimerNotificationAction.RESUME)
+        runCurrent()
+        assertEquals(TimerStatus.RUNNING, vm.uiState.value.timerStatus)
+
+        nowMs += 60_000L
+        vm.syncWithWallClock()
+        runCurrent()
+        assertEquals(listOf("Focus"), service.completedNotifications)
+
         vm.stopTimer()
         advanceUntilIdle()
     }

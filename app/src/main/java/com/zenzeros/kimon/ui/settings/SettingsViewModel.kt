@@ -7,12 +7,15 @@ import androidx.lifecycle.viewModelScope
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.data.repository.SleepRepository
 import com.zenzeros.kimon.data.repository.UserSettingsRepository
+import com.zenzeros.kimon.service.habit.HabitReminderScheduler
+import com.zenzeros.kimon.service.sleep.SleepReminderScheduler
 import com.zenzeros.kimon.ui.theme.AppTheme
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -45,8 +48,16 @@ data class SettingsUiState(
     val sleepMonitoringEnabled: Boolean = false,
     val healthConnectSyncEnabled: Boolean = false,
     val sleepGoalMinutes: Int = 480,
+    val sleepSummaryNotificationEnabled: Boolean = true,
+    val bedtimeReminderEnabled: Boolean = false,
+    val bedtimeHour: Int = 23,
+    val bedtimeMinute: Int = 0,
     val stepCounterEnabled: Boolean = true,
-    val dailyStepGoal: Int = 8000
+    val dailyStepGoal: Int = 8000,
+    val stepGoalNotificationEnabled: Boolean = true,
+    val habitReminderEnabled: Boolean = false,
+    val habitReminderHour: Int = 20,
+    val habitReminderMinute: Int = 0
 )
 
 class SettingsViewModel(
@@ -92,6 +103,17 @@ class SettingsViewModel(
         val sleepGoal: Int,
         val stepCounter: Boolean,
         val stepGoal: Int
+    )
+
+    private data class NotificationSettingsGroup(
+        val sleepSummary: Boolean,
+        val bedtimeReminder: Boolean,
+        val bedtimeHour: Int,
+        val bedtimeMinute: Int,
+        val stepGoalNotif: Boolean,
+        val habitReminder: Boolean,
+        val habitHour: Int,
+        val habitMinute: Int
     )
 
     val uiState: StateFlow<SettingsUiState> = combine(
@@ -144,8 +166,37 @@ class SettingsViewModel(
             }
         ) { (mode, appTheme, amoled), (sleep, hc, goal, steps, sGoal) ->
             SleepAndThemeGroup(mode, appTheme, amoled, sleep, hc, goal, steps, sGoal)
+        },
+        combine(
+            combine(
+                userSettingsRepository.sleepSummaryNotificationEnabled,
+                userSettingsRepository.bedtimeReminderEnabled,
+                userSettingsRepository.targetBedtimeHour,
+                userSettingsRepository.targetBedtimeMinute
+            ) { summary, bedtimeOn, bHour, bMin ->
+                Tuple4(summary, bedtimeOn, bHour, bMin)
+            },
+            combine(
+                userSettingsRepository.stepGoalNotificationEnabled,
+                userSettingsRepository.habitReminderEnabled,
+                userSettingsRepository.habitReminderHour,
+                userSettingsRepository.habitReminderMinute
+            ) { stepGoalNotif, habitOn, hHour, hMin ->
+                Tuple4(stepGoalNotif, habitOn, hHour, hMin)
+            }
+        ) { sleepNotif, otherNotif ->
+            NotificationSettingsGroup(
+                sleepSummary = sleepNotif.a,
+                bedtimeReminder = sleepNotif.b,
+                bedtimeHour = sleepNotif.c,
+                bedtimeMinute = sleepNotif.d,
+                stepGoalNotif = otherNotif.a,
+                habitReminder = otherNotif.b,
+                habitHour = otherNotif.c,
+                habitMinute = otherNotif.d
+            )
         }
-    ) { timer, auto, sound, appGroup ->
+    ) { timer, auto, sound, appGroup, notifGroup ->
         SettingsUiState(
             isLoaded = true,
             workDurationMinutes = timer.work,
@@ -170,8 +221,16 @@ class SettingsViewModel(
             sleepMonitoringEnabled = appGroup.sleepMonitoring,
             healthConnectSyncEnabled = appGroup.healthConnect,
             sleepGoalMinutes = appGroup.sleepGoal,
+            sleepSummaryNotificationEnabled = notifGroup.sleepSummary,
+            bedtimeReminderEnabled = notifGroup.bedtimeReminder,
+            bedtimeHour = notifGroup.bedtimeHour,
+            bedtimeMinute = notifGroup.bedtimeMinute,
             stepCounterEnabled = appGroup.stepCounter,
-            dailyStepGoal = appGroup.stepGoal
+            dailyStepGoal = appGroup.stepGoal,
+            stepGoalNotificationEnabled = notifGroup.stepGoalNotif,
+            habitReminderEnabled = notifGroup.habitReminder,
+            habitReminderHour = notifGroup.habitHour,
+            habitReminderMinute = notifGroup.habitMinute
         )
     }.stateIn(
         scope = viewModelScope,
@@ -277,6 +336,54 @@ class SettingsViewModel(
         userSettingsRepository.setSleepGoalMinutes(minutes.coerceIn(240, 720))
     }
 
+    fun toggleSleepSummaryNotification(enabled: Boolean) = viewModelScope.launch {
+        userSettingsRepository.setSleepSummaryNotificationEnabled(enabled)
+    }
+
+    fun toggleBedtimeReminder(enabled: Boolean) = viewModelScope.launch {
+        userSettingsRepository.setBedtimeReminderEnabled(enabled)
+        val context = application?.applicationContext ?: return@launch
+        if (enabled) {
+            val hour = userSettingsRepository.targetBedtimeHour.first()
+            val minute = userSettingsRepository.targetBedtimeMinute.first()
+            SleepReminderScheduler.schedule(context, hour, minute)
+        } else {
+            SleepReminderScheduler.cancel(context)
+        }
+    }
+
+    fun setBedtimeReminderTime(hour: Int, minute: Int) = viewModelScope.launch {
+        userSettingsRepository.setTargetBedtime(hour, minute)
+        val context = application?.applicationContext ?: return@launch
+        if (userSettingsRepository.bedtimeReminderEnabled.first()) {
+            SleepReminderScheduler.schedule(context, hour, minute)
+        }
+    }
+
+    fun toggleStepGoalNotification(enabled: Boolean) = viewModelScope.launch {
+        userSettingsRepository.setStepGoalNotificationEnabled(enabled)
+    }
+
+    fun toggleHabitReminder(enabled: Boolean) = viewModelScope.launch {
+        userSettingsRepository.setHabitReminderEnabled(enabled)
+        val context = application?.applicationContext ?: return@launch
+        if (enabled) {
+            val hour = userSettingsRepository.habitReminderHour.first()
+            val minute = userSettingsRepository.habitReminderMinute.first()
+            HabitReminderScheduler.schedule(context, hour, minute)
+        } else {
+            HabitReminderScheduler.cancel(context)
+        }
+    }
+
+    fun setHabitReminderTime(hour: Int, minute: Int) = viewModelScope.launch {
+        userSettingsRepository.setHabitReminderTime(hour, minute)
+        val context = application?.applicationContext ?: return@launch
+        if (userSettingsRepository.habitReminderEnabled.first()) {
+            HabitReminderScheduler.schedule(context, hour, minute)
+        }
+    }
+
     fun syncHealthConnectNow(notifyUser: Boolean = true) = viewModelScope.launch {
         val repo = sleepRepository
         val canSync = repo != null &&
@@ -297,6 +404,13 @@ class SettingsViewModel(
             _events.send(SettingsUiEvent.HealthConnectSyncCompleted(synced = success))
         }
     }
+
+    private data class Tuple4<A, B, C, D>(
+        val a: A,
+        val b: B,
+        val c: C,
+        val d: D
+    )
 
     private data class Tuple5<A, B, C, D, E>(
         val a: A,

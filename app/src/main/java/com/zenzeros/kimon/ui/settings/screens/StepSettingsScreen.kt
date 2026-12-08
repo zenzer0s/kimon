@@ -55,6 +55,7 @@ import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
 import com.zenzeros.kimon.ui.settings.components.SettingsNavListItem
 import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
 import com.zenzeros.kimon.ui.settings.components.SettingsStepperListItem
+import com.zenzeros.kimon.ui.settings.components.SettingsSwitchListItem
 import com.zenzeros.kimon.ui.theme.CustomColors.listItemColors
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.segmentedListItemShapes
 import java.text.NumberFormat
@@ -63,6 +64,7 @@ import java.text.NumberFormat
 fun StepSettingsScreen(
     state: SettingsUiState,
     onSetDailyStepGoal: (Int) -> Unit,
+    onToggleStepGoalNotification: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -230,6 +232,21 @@ fun StepSettingsScreen(
                         )
                     }
                 }
+            )
+
+            // ==========================================
+            // 3. Notifications
+            // ==========================================
+            SettingsSectionHeader(title = stringResource(R.string.settings_section_notifications))
+
+            SettingsSwitchListItem(
+                title = stringResource(R.string.settings_step_goal_notif),
+                subtitle = stringResource(R.string.settings_step_goal_notif_desc),
+                iconRes = R.drawable.ic_trophy,
+                checked = state.stepGoalNotificationEnabled,
+                index = 0,
+                count = 1,
+                onCheckedChange = onToggleStepGoalNotification
             )
 
             Spacer(Modifier.height(28.dp))

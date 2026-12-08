@@ -1,10 +1,12 @@
 package com.zenzeros.kimon.data.repository
 
+import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.data.local.dao.SleepSessionDao
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
 import com.zenzeros.kimon.service.health.HealthConnectManager
 import com.zenzeros.kimon.service.sleep.SleepMonitorManager
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -41,10 +43,20 @@ class SleepRepository(
         }
         com.zenzeros.kimon.widget.LastNightSleepWidgetProvider.updateAllWidgets(context)
 
-        // Only send push notification if session actually ended recently (within the last 2 hours)
-        val isRecent = (System.currentTimeMillis() - session.endTimeEpochMs) in 0..(2 * 3600 * 1000L)
+        // Only send push notification if session ended recently (within 14 hours to accommodate
+        // delayed Google Sleep API morning batches) and the user hasn't disabled sleep summaries.
+        val isRecent = (System.currentTimeMillis() - session.endTimeEpochMs) in 0..(14 * 3600 * 1000L)
         if (sendNotification && isRecent) {
-            com.zenzeros.kimon.service.sleep.SleepNotificationHelper.sendSleepSummaryNotification(context, session.copy(id = id))
+            val kimonApp = context.applicationContext as? KimonApplication
+            val summaryEnabled = kimonApp?.userSettingsRepository?.sleepSummaryNotificationEnabled?.first() ?: true
+            if (summaryEnabled) {
+                val goalMinutes = kimonApp?.userSettingsRepository?.sleepGoalMinutes?.first() ?: 480
+                com.zenzeros.kimon.service.sleep.SleepNotificationHelper.sendSleepSummaryNotification(
+                    context = context,
+                    session = session.copy(id = id),
+                    sleepGoalMinutes = goalMinutes
+                )
+            }
         }
         return id
     }

@@ -471,6 +471,8 @@ class BackupRepository(
             }
             userSettingsRepository.clearAllSettings()
             com.zenzeros.kimon.service.step.StepCounterService.stop(context)
+            com.zenzeros.kimon.service.sleep.SleepReminderScheduler.cancel(context)
+            com.zenzeros.kimon.service.habit.HabitReminderScheduler.cancel(context)
             stepCounterManager?.resetLocalTodayState()
             (context.applicationContext as? com.zenzeros.kimon.KimonApplication)?.sleepMonitorManager?.stopSleepMonitoring()
             com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider.updateAllWidgets(context)

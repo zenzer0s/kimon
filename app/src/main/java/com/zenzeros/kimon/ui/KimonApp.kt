@@ -270,27 +270,45 @@ fun KimonApp(
     var isPlanAddingTask by remember { mutableStateOf(false) }
     var isHabitAdding by remember { mutableStateOf(false) }
 
+    // Settings Navigation Stack
+    val settingsBackStack = rememberNavBackStack()
+    val isSettingsOpen = settingsBackStack.isNotEmpty()
+
     // Handle deep-link navigation requests (e.g. from a notification tap)
     LaunchedEffect(navTarget) {
         when (navTarget) {
             null -> Unit
+            "focus" -> {
+                activeWorkspace = KimonWorkspace.FOCUS
+                focusTabIndex = 0
+                settingsBackStack.clear()
+                if (drawerState.isOpen) drawerState.close()
+                onNavTargetHandled()
+            }
             "sleep" -> {
                 activeWorkspace = KimonWorkspace.SLEEP
                 sleepTabIndex = 0
+                settingsBackStack.clear()
+                if (drawerState.isOpen) drawerState.close()
                 onNavTargetHandled()
             }
             "steps" -> {
                 activeWorkspace = KimonWorkspace.SLEEP
                 sleepTabIndex = 1
+                settingsBackStack.clear()
+                if (drawerState.isOpen) drawerState.close()
+                onNavTargetHandled()
+            }
+            "habits" -> {
+                activeWorkspace = KimonWorkspace.HABITS
+                habitTabIndex = 0
+                settingsBackStack.clear()
+                if (drawerState.isOpen) drawerState.close()
                 onNavTargetHandled()
             }
             else -> onNavTargetHandled()
         }
     }
-
-    // Settings Navigation Stack
-    val settingsBackStack = rememberNavBackStack()
-    val isSettingsOpen = settingsBackStack.isNotEmpty()
 
     val navigateBack: () -> Unit = {
         if (settingsBackStack.size > 1) {
@@ -324,7 +342,9 @@ fun KimonApp(
                     onNavigate = { key -> settingsBackStack.add(key) },
                     onBack = navigateBack,
                     onToggleSleepMonitoring = { settingsViewModel.toggleSleepMonitoring(it) },
-                    onToggleStepCounter = { settingsViewModel.toggleStepCounter(it) }
+                    onToggleStepCounter = { settingsViewModel.toggleStepCounter(it) },
+                    onToggleHabitReminder = { settingsViewModel.toggleHabitReminder(it) },
+                    onSetHabitReminderTime = { h, m -> settingsViewModel.setHabitReminderTime(h, m) }
                 )
             }
             entry<KimonNavKey.TimerSettings> {
@@ -368,6 +388,9 @@ fun KimonApp(
                     state = currentSettings.value,
                     onToggleHealthConnectSync = { settingsViewModel.toggleHealthConnectSync(it) },
                     onSetSleepGoal = { settingsViewModel.setSleepGoal(it) },
+                    onToggleSleepSummaryNotification = { settingsViewModel.toggleSleepSummaryNotification(it) },
+                    onToggleBedtimeReminder = { settingsViewModel.toggleBedtimeReminder(it) },
+                    onSetBedtimeReminderTime = { h, m -> settingsViewModel.setBedtimeReminderTime(h, m) },
                     onSyncHealthConnect = { notify -> settingsViewModel.syncHealthConnectNow(notify) },
                     events = settingsViewModel.events,
                     onBack = navigateBack
@@ -377,6 +400,7 @@ fun KimonApp(
                 StepSettingsScreen(
                     state = currentSettings.value,
                     onSetDailyStepGoal = { settingsViewModel.setDailyStepGoal(it) },
+                    onToggleStepGoalNotification = { settingsViewModel.toggleStepGoalNotification(it) },
                     onBack = navigateBack
                 )
             }

@@ -4,6 +4,7 @@ package com.zenzeros.kimon.ui.settings.screens
 
 import android.Manifest
 import android.os.Build
+import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,13 +16,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -33,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
+import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.navigation.KimonNavKey
 import com.zenzeros.kimon.ui.settings.SettingsUiState
@@ -42,6 +52,8 @@ import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
 import com.zenzeros.kimon.ui.settings.components.SettingsSplitSwitchListItem
 import com.zenzeros.kimon.ui.sleep.SleepViewModel
 import java.text.NumberFormat
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun SettingsMainScreen(
@@ -50,6 +62,8 @@ fun SettingsMainScreen(
     onBack: () -> Unit,
     onToggleSleepMonitoring: (Boolean) -> Unit = {},
     onToggleStepCounter: (Boolean) -> Unit = {},
+    onToggleHabitReminder: (Boolean) -> Unit = {},
+    onSetHabitReminderTime: (Int, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -60,6 +74,30 @@ fun SettingsMainScreen(
     val kimonApp = remember { context.applicationContext as KimonApplication }
     val stepCounterManager = kimonApp.stepCounterManager
     val isSensorAvailable = remember { stepCounterManager.isSensorAvailable() }
+    var showHabitTimePicker by remember { mutableStateOf(false) }
+
+    val habitNotifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onToggleHabitReminder(true)
+        } else {
+            Toast.makeText(context, "Notification permission required for reminders", Toast.LENGTH_LONG).show()
+            onToggleHabitReminder(false)
+        }
+    }
+
+    val handleToggleHabitReminder = {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val target = !state.habitReminderEnabled
+        if (target && !KimonNotificationChannels.hasNotificationPermission(context) &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            habitNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            onToggleHabitReminder(target)
+        }
+    }
 
     val versionName = remember {
         try {
@@ -193,6 +231,18 @@ fun SettingsMainScreen(
         else -> "Off · Tap to configure"
     }
 
+    val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+    val habitTimeLabel = remember(state.habitReminderHour, state.habitReminderMinute, is24Hour, locale) {
+        val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+        LocalTime.of(state.habitReminderHour.coerceIn(0, 23), state.habitReminderMinute.coerceIn(0, 59))
+            .format(DateTimeFormatter.ofPattern(pattern, locale))
+    }
+    val habitReminderSummary = if (state.habitReminderEnabled) {
+        stringResource(R.string.settings_habit_reminder_on, habitTimeLabel)
+    } else {
+        stringResource(R.string.settings_habit_reminder_off)
+    }
+
     val aboutSummary = if (versionName.isNotEmpty()) {
         "Version $versionName · Updates & links"
     } else {
@@ -259,9 +309,9 @@ fun SettingsMainScreen(
             )
 
             // ==========================================
-            // Group 2: Health & Activity
+            // Group 2: Health & Habits
             // ==========================================
-            SettingsSectionHeader(title = "Health & activity")
+            SettingsSectionHeader(title = "Health & habits")
 
             SettingsSplitSwitchListItem(
                 title = stringResource(R.string.settings_sleep_master_title),
@@ -269,7 +319,7 @@ fun SettingsMainScreen(
                 iconRes = R.drawable.ic_moon,
                 checked = state.sleepMonitoringEnabled,
                 index = 0,
-                count = 2,
+                count = 3,
                 onRowClick = { onNavigate(KimonNavKey.SleepSettings) },
                 onToggle = handleToggleSleepMonitoring
             )
@@ -281,9 +331,20 @@ fun SettingsMainScreen(
                 checked = state.stepCounterEnabled && isSensorAvailable,
                 switchEnabled = isSensorAvailable,
                 index = 1,
-                count = 2,
+                count = 3,
                 onRowClick = { onNavigate(KimonNavKey.StepSettings) },
                 onToggle = handleToggleStepCounter
+            )
+
+            SettingsSplitSwitchListItem(
+                title = stringResource(R.string.settings_habit_reminder_title),
+                subtitle = habitReminderSummary,
+                iconRes = R.drawable.ic_streak,
+                checked = state.habitReminderEnabled,
+                index = 2,
+                count = 3,
+                onRowClick = { showHabitTimePicker = true },
+                onToggle = handleToggleHabitReminder
             )
 
             // ==========================================
@@ -311,5 +372,36 @@ fun SettingsMainScreen(
 
             Spacer(Modifier.height(28.dp))
         }
+    }
+
+    if (showHabitTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = state.habitReminderHour.coerceIn(0, 23),
+            initialMinute = state.habitReminderMinute.coerceIn(0, 59),
+            is24Hour = is24Hour
+        )
+        AlertDialog(
+            onDismissRequest = { showHabitTimePicker = false },
+            title = { Text(stringResource(R.string.settings_habit_reminder_title)) },
+            text = { TimePicker(state = timePickerState) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onSetHabitReminderTime(timePickerState.hour, timePickerState.minute)
+                        if (!state.habitReminderEnabled) {
+                            handleToggleHabitReminder()
+                        }
+                        showHabitTimePicker = false
+                    }
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showHabitTimePicker = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
     }
 }

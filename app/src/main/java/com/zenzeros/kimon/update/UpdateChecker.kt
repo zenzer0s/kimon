@@ -1,19 +1,14 @@
 package com.zenzeros.kimon.update
 
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import com.zenzeros.kimon.R
+import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -38,8 +33,8 @@ object UpdateChecker {
     private const val KEY_LAST_NOTIFIED_TAG = "last_notified_tag"
     private const val MIN_INTERVAL_MS = 6L * 60 * 60 * 1000 // 6 hours
 
-    private const val CHANNEL_ID = "kimon_updates_channel"
-    private const val NOTIFICATION_ID = 3001
+    private const val CHANNEL_ID = KimonNotificationChannels.CHANNEL_APP_UPDATES
+    private const val NOTIFICATION_ID = KimonNotificationChannels.NOTIF_APP_UPDATE
 
     sealed interface Result {
         data class UpdateAvailable(val version: String, val url: String) : Result
@@ -155,21 +150,11 @@ object UpdateChecker {
     }
 
     private fun notifyUpdate(context: Context, version: String, release: ReleaseInfo) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (!KimonNotificationChannels.hasNotificationPermission(context)) {
             return
         }
 
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                context.getString(R.string.updates_channel_name),
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply { description = context.getString(R.string.updates_channel_desc) }
-        )
+        KimonNotificationChannels.registerAll(context)
 
         val pendingIntent = PendingIntent.getActivity(
             context,

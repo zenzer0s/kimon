@@ -11,6 +11,9 @@ import com.zenzeros.kimon.domain.usecase.GetDayStatsUseCase
 import com.zenzeros.kimon.domain.usecase.GetOverviewStatsUseCase
 import com.zenzeros.kimon.domain.usecase.GetWeekStatsUseCase
 import com.zenzeros.kimon.domain.usecase.GetYearStatsUseCase
+import com.zenzeros.kimon.service.habit.HabitReminderScheduler
+import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
+import com.zenzeros.kimon.service.sleep.SleepReminderScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -72,6 +75,7 @@ class KimonApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        KimonNotificationChannels.registerAll(this)
         applicationScope.launch {
             try {
                 if (userSettingsRepository.sleepMonitoringEnabled.first() && sleepMonitorManager.hasPermission()) {
@@ -80,8 +84,22 @@ class KimonApplication : Application() {
             } catch (_: Exception) {}
 
             try {
-                if (userSettingsRepository.stepCounterEnabled.first() && stepCounterManager.hasPermission()) {
-                    com.zenzeros.kimon.service.step.StepCounterService.start(this@KimonApplication)
+                if (userSettingsRepository.bedtimeReminderEnabled.first()) {
+                    SleepReminderScheduler.schedule(
+                        this@KimonApplication,
+                        userSettingsRepository.targetBedtimeHour.first(),
+                        userSettingsRepository.targetBedtimeMinute.first()
+                    )
+                }
+            } catch (_: Exception) {}
+
+            try {
+                if (userSettingsRepository.habitReminderEnabled.first()) {
+                    HabitReminderScheduler.schedule(
+                        this@KimonApplication,
+                        userSettingsRepository.habitReminderHour.first(),
+                        userSettingsRepository.habitReminderMinute.first()
+                    )
                 }
             } catch (_: Exception) {}
         }

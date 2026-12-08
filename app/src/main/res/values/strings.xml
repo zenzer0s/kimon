@@ -88,6 +88,7 @@
     <string name="tag_name_placeholder">Tag name</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_create">Create</string>
+    <string name="action_save">Save</string>
 
     <!-- Pomodoro & Timer -->
     <string name="mode_focus">Focus</string>
@@ -98,6 +99,7 @@
     <string name="timer_start">Start</string>
     <string name="timer_pause">Pause</string>
     <string name="timer_resume">Resume</string>
+    <string name="timer_stop">Stop</string>
     <string name="timer_restart">Restart</string>
     <string name="timer_skip">Skip to next mode</string>
     <string name="nav_show_tabs">Show tabs</string>
@@ -303,4 +305,49 @@
     <string name="widget_wake_up">Wake Up</string>
     <string name="widget_sleep_empty_title">No sleep recorded yet</string>
     <string name="widget_sleep_empty_desc">Sleep tracking active tonight</string>
+
+    <!-- Notifications & Reminders -->
+    <string name="notif_group_focus">Focus</string>
+    <string name="notif_group_health">Sleep &amp; Steps</string>
+    <string name="notif_group_habits">Habits</string>
+    <string name="notif_group_updates">App Updates</string>
+    <string name="notif_channel_focus_alerts_name">Session Alerts</string>
+    <string name="notif_channel_focus_alerts_desc">Alerts when a focus or break session finishes</string>
+    <string name="notif_channel_sleep_summary_name">Sleep Summaries</string>
+    <string name="notif_channel_sleep_summary_desc">Morning summaries of last night\'s sleep duration and schedule</string>
+    <string name="notif_channel_sleep_bedtime_name">Bedtime Reminder</string>
+    <string name="notif_channel_sleep_bedtime_desc">Evening wind-down reminder before your target bedtime</string>
+    <string name="notif_channel_step_goal_name">Step Goal Milestones</string>
+    <string name="notif_channel_step_goal_desc">Celebrates when you reach your daily step goal</string>
+    <string name="notif_channel_habit_reminder_name">Habit Reminders</string>
+    <string name="notif_channel_habit_reminder_desc">Daily check-in reminders when you have uncompleted habits</string>
+
+    <string name="notif_focus_complete_title">%1$s complete</string>
+    <string name="notif_focus_complete_body">Great work! Tap to open Kimon for your next session.</string>
+    <string name="notif_focus_paused">%1$s · Paused (%2$s left)</string>
+    <string name="notif_sleep_summary_title">Last night\'s sleep: %1$s</string>
+    <string name="notif_sleep_summary_body">Slept %1$s · Woke up %2$s</string>
+    <string name="notif_sleep_summary_expanded">Duration: %1$s (%2$s · %3$d%%)\nGoal: %4$s\nSlept: %5$s\nWoke up: %6$s</string>
+    <string name="notif_sleep_bedtime_title">Time to wind down</string>
+    <string name="notif_sleep_bedtime_body">Aim for %1$s of rest tonight for your sleep goal.</string>
+    <string name="notif_step_ongoing_title">%1$s / %2$s steps</string>
+    <string name="notif_step_ongoing_goal_reached">%1$s steps · Goal reached!</string>
+    <string name="notif_step_goal_title">Daily step goal reached!</string>
+    <string name="notif_step_goal_body">You hit %1$s steps (%2$.1f km · %3$d kcal) today.</string>
+    <string name="notif_habit_single_title">1 habit left today</string>
+    <string name="notif_habit_single_body">%1$s — finish strong to keep your streak going.</string>
+    <string name="notif_habit_multi_title">%1$d habits left today</string>
+    <string name="notif_habit_action_done">Mark done</string>
+
+    <string name="settings_section_notifications">Notifications</string>
+    <string name="settings_sleep_summary_notif">Morning sleep summary</string>
+    <string name="settings_sleep_summary_notif_desc">Show a summary notification after you wake up</string>
+    <string name="settings_bedtime_reminder">Bedtime reminder</string>
+    <string name="settings_bedtime_reminder_desc">Remind me to wind down before sleep</string>
+    <string name="settings_bedtime_time">Reminder time</string>
+    <string name="settings_step_goal_notif">Daily goal milestone</string>
+    <string name="settings_step_goal_notif_desc">Notify once per day when you hit your step target</string>
+    <string name="settings_habit_reminder_title">Habit Reminder</string>
+    <string name="settings_habit_reminder_off">Off · Smart evening check-in</string>
+    <string name="settings_habit_reminder_on">Daily at %1$s · Skips if all done</string>
 </resources>

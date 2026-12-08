@@ -8,7 +8,6 @@ import com.google.android.gms.location.SleepClassifyEvent
 import com.google.android.gms.location.SleepSegmentEvent
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -101,22 +100,6 @@ class SleepReceiver : BroadcastReceiver() {
                     }
                 }
 
-                // 3. Handle System Boot / App Update re-registration
-                when (intent.action) {
-                    Intent.ACTION_BOOT_COMPLETED,
-                    Intent.ACTION_MY_PACKAGE_REPLACED -> {
-                        val isSleepEnabled = appContext.userSettingsRepository.sleepMonitoringEnabled.first()
-                        if (isSleepEnabled) {
-                            Log.i(TAG, "[SleepReceiver] Re-registering Google Sleep API updates after boot/update...")
-                            appContext.sleepMonitorManager.startSleepMonitoring()
-                        }
-                        val isStepEnabled = appContext.userSettingsRepository.stepCounterEnabled.first()
-                        if (isStepEnabled && appContext.stepCounterManager.hasPermission()) {
-                            Log.i(TAG, "[SleepReceiver] Restarting StepCounterService after boot/update...")
-                            com.zenzeros.kimon.service.step.StepCounterService.start(context)
-                        }
-                    }
-                }
             } catch (e: Exception) {
                 Log.e(TAG, "[SleepReceiver] Error handling broadcast in SleepReceiver", e)
             } finally {

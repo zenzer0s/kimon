@@ -10,6 +10,7 @@ import com.zenzeros.kimon.data.repository.TagRepository
 import com.zenzeros.kimon.service.pomodoro.DndController
 import com.zenzeros.kimon.service.pomodoro.PomodoroAlarmController
 import com.zenzeros.kimon.service.pomodoro.PomodoroSettingsProvider
+import com.zenzeros.kimon.service.pomodoro.TimerNotificationAction
 import com.zenzeros.kimon.service.pomodoro.TimerServiceController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -83,6 +84,17 @@ class PomodoroViewModel(
         }
 
         restoreFromService()
+
+        // Sync Pause / Resume / Stop taps from the ongoing Pomodoro notification
+        viewModelScope.launch {
+            timerServiceController.notificationActions.collect { action ->
+                when (action) {
+                    TimerNotificationAction.PAUSE -> pauseTimer()
+                    TimerNotificationAction.RESUME -> startTimer()
+                    TimerNotificationAction.STOP -> stopTimer()
+                }
+            }
+        }
     }
 
     /**
@@ -91,6 +103,19 @@ class PomodoroViewModel(
      */
     private fun restoreFromService() {
         val serviceState = timerServiceController.currentState()
+        val restoredMode = PomodoroMode.entries.find { it.name == serviceState.modeName } ?: PomodoroMode.FOCUS
+        if (serviceState.isPaused && serviceState.remainingSeconds > 0) {
+            _uiState.update {
+                it.copy(
+                    currentMode = restoredMode,
+                    timerStatus = TimerStatus.PAUSED,
+                    remainingSeconds = serviceState.remainingSeconds,
+                    totalSeconds = serviceState.totalSeconds
+                )
+            }
+            return
+        }
+
         val endTimeMs = timerServiceController.activeTargetEndTimeMs()
         if (!serviceState.isRunning || endTimeMs <= 0L) return
 
@@ -101,7 +126,6 @@ class PomodoroViewModel(
         targetEndTimeMs = endTimeMs
         sessionStartTimeMs = endTimeMs - (serviceState.totalSeconds * 1000L)
 
-        val restoredMode = PomodoroMode.entries.find { it.name == serviceState.modeName } ?: PomodoroMode.FOCUS
         val remaining = ((remainingMs + 999L) / 1000L).toInt()
         _uiState.update {
             it.copy(
@@ -146,6 +170,7 @@ class PomodoroViewModel(
         targetEndTimeMs = 0L
         sessionStartTimeMs = 0L
         restoreDnd()
+        timerServiceController.cancelCompletionAlert()
         timerServiceController.stop()
 
         val currentState = _uiState.value
@@ -238,6 +263,7 @@ class PomodoroViewModel(
     private fun startTimerInternal(stopExistingAlarm: Boolean) {
         if (stopExistingAlarm) {
             alarmController.stopAlarm()
+            timerServiceController.cancelCompletionAlert()
         }
         finishTransitionJob?.cancel()
         finishTransitionJob = null
@@ -257,7 +283,9 @@ class PomodoroViewModel(
             remainingSeconds = currentState.remainingSeconds,
             totalSeconds = currentState.totalSeconds,
             modeLabel = currentState.currentMode.label,
-            modeName = currentState.currentMode.name
+            modeName = currentState.currentMode.name,
+            sessionStartTimeMs = sessionStartTimeMs,
+            tagId = currentState.selectedTag?.id
         )
 
         launchCountdownLoop()
@@ -306,6 +334,7 @@ class PomodoroViewModel(
         finishTransitionJob = null
         targetEndTimeMs = 0L
         restoreDnd()
+        timerServiceController.cancelCompletionAlert()
         timerServiceController.stop()
 
         val currentState = _uiState.value
@@ -350,6 +379,8 @@ class PomodoroViewModel(
         finishTransitionJob = null
         targetEndTimeMs = 0L
         restoreDnd()
+        val handledStartMs = sessionStartTimeMs
+        timerServiceController.markSessionHandledByUi(handledStartMs)
         timerServiceController.stop()
 
         val currentState = _uiState.value
@@ -368,6 +399,7 @@ class PomodoroViewModel(
         sessionStartTimeMs = 0L
 
         playAlarmAndVibration()
+        timerServiceController.notifyCompleted(currentState.currentMode.label)
 
         // Auto switch mode: FOCUS -> SHORT_BREAK (or LONG_BREAK)
         finishTransitionJob = viewModelScope.launch {
