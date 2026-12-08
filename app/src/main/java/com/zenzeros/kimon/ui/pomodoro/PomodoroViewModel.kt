@@ -119,6 +119,67 @@ class PomodoroViewModel(
         _uiState.update { it.copy(selectedTag = tag) }
     }
 
+    fun selectMode(mode: PomodoroMode) {
+        if (_uiState.value.timerStatus != TimerStatus.IDLE || _uiState.value.currentMode == mode) return
+        viewModelScope.launch {
+            val durationMinutes = when (mode) {
+                PomodoroMode.FOCUS -> settingsProvider.workDurationMinutes.first()
+                PomodoroMode.SHORT_BREAK -> settingsProvider.shortBreakMinutes.first()
+                PomodoroMode.LONG_BREAK -> settingsProvider.longBreakMinutes.first()
+            }
+            val durationSecs = durationMinutes * 60
+            _uiState.update {
+                it.copy(
+                    currentMode = mode,
+                    remainingSeconds = durationSecs,
+                    totalSeconds = durationSecs
+                )
+            }
+        }
+    }
+
+    fun skipToNextMode() {
+        alarmController.stopAlarm()
+        timerJob?.cancel()
+        finishTransitionJob?.cancel()
+        finishTransitionJob = null
+        targetEndTimeMs = 0L
+        sessionStartTimeMs = 0L
+        restoreDnd()
+        timerServiceController.stop()
+
+        val currentState = _uiState.value
+        viewModelScope.launch {
+            val sessionsBeforeLong = settingsProvider.sessionsBeforeLongBreak.first().coerceAtLeast(1)
+            val longBreakEnabled = settingsProvider.longBreakEnabled.first()
+            val nextMode = when (currentState.currentMode) {
+                PomodoroMode.FOCUS -> {
+                    val nextSessionIndex = currentState.currentSessionIndex + 1
+                    if (longBreakEnabled && nextSessionIndex % sessionsBeforeLong == 0) {
+                        PomodoroMode.LONG_BREAK
+                    } else {
+                        PomodoroMode.SHORT_BREAK
+                    }
+                }
+                PomodoroMode.SHORT_BREAK, PomodoroMode.LONG_BREAK -> PomodoroMode.FOCUS
+            }
+            val nextDurationMinutes = when (nextMode) {
+                PomodoroMode.FOCUS -> settingsProvider.workDurationMinutes.first()
+                PomodoroMode.SHORT_BREAK -> settingsProvider.shortBreakMinutes.first()
+                PomodoroMode.LONG_BREAK -> settingsProvider.longBreakMinutes.first()
+            }
+            val nextDurationSecs = nextDurationMinutes * 60
+            _uiState.update {
+                it.copy(
+                    currentMode = nextMode,
+                    timerStatus = TimerStatus.IDLE,
+                    remainingSeconds = nextDurationSecs,
+                    totalSeconds = nextDurationSecs
+                )
+            }
+        }
+    }
+
     fun createTag(name: String, colorHex: String) {
         viewModelScope.launch {
             val newTagId = tagRepository.createTag(name = name, colorHex = colorHex)

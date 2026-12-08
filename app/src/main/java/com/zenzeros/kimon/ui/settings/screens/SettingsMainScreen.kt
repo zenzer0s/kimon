@@ -34,7 +34,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -204,39 +206,16 @@ fun SettingsMainScreen(
         )
     }
 
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        stringResource(R.string.title_settings),
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = LocalAppFonts.current.topBarTitle,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    )
-                },
-                navigationIcon = {
-                    FilledTonalIconButton(
-                        onClick = onBack,
-                        shapes = IconButtonDefaults.shapes(
-                            shape = CircleShape,
-                            pressedShape = RoundedCornerShape(12.dp)
-                        ),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = listItemColors.containerColor
-                        ),
-                        modifier = Modifier.padding(start = 12.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_chevron_left),
-                            contentDescription = stringResource(R.string.back)
-                        )
-                    }
-                },
-                colors = topBarColors
+            KimonSettingsTopAppBar(
+                title = stringResource(R.string.title_settings),
+                subtitle = "Personalize focus, health & look",
+                onBack = onBack,
+                scrollBehavior = scrollBehavior,
+                large = true
             )
         },
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -247,6 +226,7 @@ fun SettingsMainScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .bouncyScroll()
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)

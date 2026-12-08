@@ -479,6 +479,7 @@ fun KimonApp(
                                 KimonTab.PLAN -> PlanScreen()
                                 KimonTab.FOCUS -> FocusScreen(
                                     remainingSeconds = pomodoroUiState.remainingSeconds,
+                                    totalSeconds = pomodoroUiState.totalSeconds,
                                     timerStatus = pomodoroUiState.timerStatus,
                                     currentMode = pomodoroUiState.currentMode,
                                     clockStyle = settingsState.clockStyle,
@@ -488,6 +489,8 @@ fun KimonApp(
                                     onSelectTag = { tag -> pomodoroViewModel.selectTag(tag) },
                                     onCreateTag = { name, colorHex -> pomodoroViewModel.createTag(name, colorHex) },
                                     onDeleteTag = { tag -> pomodoroViewModel.deleteTag(tag) },
+                                    onSelectMode = { mode -> pomodoroViewModel.selectMode(mode) },
+                                    onSkipMode = { pomodoroViewModel.skipToNextMode() },
                                     onStart = { pomodoroViewModel.startTimer() },
                                     onPause = { pomodoroViewModel.pauseTimer() },
                                     onRestart = { pomodoroViewModel.stopTimer() }

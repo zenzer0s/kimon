@@ -99,6 +99,7 @@
     <string name="timer_pause">Pause</string>
     <string name="timer_resume">Resume</string>
     <string name="timer_restart">Restart</string>
+    <string name="timer_skip">Skip to next mode</string>
 
     <!-- Notifications -->
     <string name="notification_timer_title">Kimon Pomodoro</string>

@@ -38,7 +38,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -116,36 +118,15 @@ fun AboutSettingsScreen(
 
     var isCheckingUpdate by remember { mutableStateOf(false) }
 
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "About",
-                        fontFamily = LocalAppFonts.current.topBarTitle,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                },
-                navigationIcon = {
-                    FilledTonalIconButton(
-                        onClick = onBack,
-                        shapes = IconButtonDefaults.shapes(
-                            shape = CircleShape,
-                            pressedShape = RoundedCornerShape(12.dp)
-                        ),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = listItemColors.containerColor
-                        ),
-                        modifier = Modifier.padding(start = 12.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_chevron_left),
-                            contentDescription = stringResource(R.string.back)
-                        )
-                    }
-                },
-                colors = topBarColors
+            KimonSettingsTopAppBar(
+                title = "About",
+                subtitle = "Version, updates & links",
+                onBack = onBack,
+                scrollBehavior = scrollBehavior
             )
         },
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -157,6 +138,7 @@ fun AboutSettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .bouncyScroll()
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
                 .padding(horizontal = 16.dp)
         ) {
             // --- 1. Vivi-Music Styled Big Header & Subtitle Pill ---
