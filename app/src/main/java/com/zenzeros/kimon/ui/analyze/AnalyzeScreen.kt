@@ -175,7 +175,22 @@ fun AnalyzeScreen(
                             stats = overviewStats,
                             yearMonth = overviewMonth,
                             onPreviousMonth = { viewModel.previousOverviewMonth() },
-                            onNextMonth = { viewModel.nextOverviewMonth() }
+                            onNextMonth = { viewModel.nextOverviewMonth() },
+                            onResetToCurrentMonth = { viewModel.resetOverviewMonthToCurrent() },
+                            onDayClick = { date ->
+                                viewModel.selectDay(date)
+                                val dayIdx = ANALYZE_RANGES.indexOf(AnalyzeTimeRange.DAY)
+                                selectedRangeIndex = dayIdx
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(
+                                        dayIdx,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    )
+                                }
+                            }
                         )
                     }
                     AnalyzeTimeRange.DAY -> {

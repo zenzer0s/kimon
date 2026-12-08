@@ -54,5 +54,6 @@ data class OverviewStats(
     val lifetimeFocusSeconds: Long = 0,
     val lifetimeSessionsCount: Int = 0,
     val lifetimeFocusDays: Int = 0,
-    val monthActiveDays: Set<Int> = emptySet()
+    val monthActiveDays: Set<Int> = emptySet(),
+    val monthDayFocusMinutes: Map<Int, Int> = emptyMap()
 )

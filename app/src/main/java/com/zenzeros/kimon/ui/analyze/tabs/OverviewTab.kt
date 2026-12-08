@@ -3,15 +3,22 @@
 package com.zenzeros.kimon.ui.analyze.tabs
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,51 +44,60 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.domain.model.OverviewStats
 import com.zenzeros.kimon.ui.analyze.AnalyzeViewModel
-import com.zenzeros.kimon.ui.analyze.components.AnalyzeCardHeader
-import com.zenzeros.kimon.ui.analyze.components.CompactSummaryTile
-import com.zenzeros.kimon.ui.analyze.components.MetricTileCard
-import com.zenzeros.kimon.ui.analyze.components.horizontalSegmentedShape
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.components.expressiveDirectionalTextTransition
 import com.zenzeros.kimon.ui.theme.CustomColors
-import androidx.compose.runtime.Immutable
+import com.zenzeros.kimon.ui.theme.LocalAppFonts
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val ACTIVITY_LOG_WEEK_DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-private val ActivityDayShape = RoundedCornerShape(4.5.dp)
+private val CALENDAR_WEEKDAY_INITIALS = listOf("M", "T", "W", "T", "F", "S", "S")
+private val ExpressiveCardShape = RoundedCornerShape(28.dp)
+private val SoftInnerTileShape = RoundedCornerShape(18.dp)
+private const val DAILY_SESSION_RHYTHM_GOAL = 4
 
 @Immutable
-private data class ActivityLogCell(
+private data class CalendarDayCell(
     val dayNumber: Int,
     val isToday: Boolean,
-    val isFocused: Boolean
+    val isFuture: Boolean,
+    val focusMinutes: Int
 )
 
 @Composable
@@ -90,173 +106,322 @@ fun OverviewTab(
     yearMonth: YearMonth = remember { YearMonth.now() },
     onPreviousMonth: () -> Unit = {},
     onNextMonth: () -> Unit = {},
+    onResetToCurrentMonth: () -> Unit = {},
+    onDayClick: (LocalDate) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
     val today = LocalDate.now()
     val currentDate = remember(today) {
-        today.format(DateTimeFormatter.ofPattern("MMM dd", Locale.getDefault())).uppercase()
+        today.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))
     }
-
-    val totalSections = 4
-    val todayFocusShapes = ListItemDefaults.segmentedShapes(index = 0, count = totalSections)
-    val streaksShapes = ListItemDefaults.segmentedShapes(index = 1, count = totalSections)
-    val activityLogShapes = ListItemDefaults.segmentedShapes(index = 2, count = totalSections)
-    val lifetimeFocusShapes = ListItemDefaults.segmentedShapes(index = 3, count = totalSections)
+    val density = LocalDensity.current
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .bouncyScroll()
             .verticalScroll(scrollState),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // --- Section 1: Today's Focus Card ---
+        Spacer(modifier = Modifier.height(2.dp))
+
+        // 1. Today — Pixel Hero Card (Big Typography + Circular Wavy Session Ring)
         Surface(
-            shape = todayFocusShapes.shape,
-            color = CustomColors.cardContainerColor,
-            border = CustomColors.cardBorder,
-            tonalElevation = 1.dp,
+            shape = ExpressiveCardShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier.padding(11.dp)
+            val sessionProgress = (stats.todaySessionsCount.toFloat() / DAILY_SESSION_RHYTHM_GOAL.toFloat()).coerceIn(0f, 1f)
+            val animatedSessionProgress by animateFloatAsState(
+                targetValue = sessionProgress,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessLow
+                ),
+                label = "todaySessionRingProgress"
+            )
+            val ringStroke = with(density) { Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round) }
+            val trackStroke = with(density) { Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round) }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 22.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                AnalyzeCardHeader(
-                    icon = R.drawable.ic_focus,
-                    title = stringResource(R.string.title_todays_focus),
-                    trailingContent = {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Today · $currentDate",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.2.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val heroEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                    val heroSpatial = spring<IntOffset>(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                    AnimatedContent(
+                        targetState = AnalyzeViewModel.formatDuration(stats.todayFocusSeconds),
+                        transitionSpec = {
+                            (fadeIn(heroEffects) + slideInVertically(heroSpatial) { it / 3 }) togetherWith
+                                (fadeOut(heroEffects) + slideOutVertically(heroSpatial) { -it / 3 }) using
+                                SizeTransform(clip = false)
+                        },
+                        label = "todayEditorialDuration"
+                    ) { duration ->
+                        Text(
+                            text = duration,
+                            style = MaterialTheme.typography.displayLargeEmphasized.copy(
+                                fontFamily = LocalAppFonts.current.topBarTitle,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 48.sp,
+                                lineHeight = 52.sp,
+                                letterSpacing = (-1.4).sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = when (stats.todaySessionsCount) {
+                            0 -> "Ready for your first session"
+                            1 -> "1 session completed"
+                            else -> "${stats.todaySessionsCount} sessions completed"
+                        },
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium
+                        ),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                // Purposeful Circular Wavy Session Ring
+                Box(
+                    modifier = Modifier.size(80.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularWavyProgressIndicator(
+                        progress = { animatedSessionProgress },
+                        modifier = Modifier.size(76.dp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f),
+                        stroke = ringStroke,
+                        trackStroke = trackStroke,
+                        amplitude = { p -> if (p > 0.02f) 0.7f else 0f },
+                        wavelength = 24.dp
+                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = stats.todaySessionsCount.toString(),
+                            style = MaterialTheme.typography.titleLargeEmphasized.copy(
+                                fontFamily = LocalAppFonts.current.topBarTitle,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 22.sp,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = if (stats.todaySessionsCount == 1) "session" else "sessions",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Streak — Crisp Inline Icon + Tonal Hierarchy + Wavy Record Bar
+        Surface(
+            shape = ExpressiveCardShape,
+            color = CustomColors.cardContainerColor,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val isNewBest = stats.currentStreak > 0 && stats.currentStreak >= stats.bestStreak
+            val streakProgress = if (stats.bestStreak > 0) {
+                (stats.currentStreak.toFloat() / stats.bestStreak.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+            val animatedStreakProgress by animateFloatAsState(
+                targetValue = streakProgress,
+                animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                label = "editorialStreakProgress"
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.title_streaks),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    if (isNewBest) {
                         Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                            border = androidx.compose.foundation.BorderStroke(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                            )
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         ) {
                             Text(
-                                text = currentDate,
+                                text = "Personal best",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp,
-                                    letterSpacing = 0.5.sp
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 10.5.sp
                                 ),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Horizontal Expressive Segmented Row: [ Focus Time ] [ Sessions ]
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    MetricTileCard(
-                        modifier = Modifier.weight(1f),
-                        shape = horizontalSegmentedShape(index = 0, count = 2),
-                        icon = R.drawable.ic_focus,
-                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        iconBg = MaterialTheme.colorScheme.primaryContainer,
-                        valueColor = MaterialTheme.colorScheme.primary,
-                        label = stringResource(R.string.label_focus_time),
-                        value = AnalyzeViewModel.formatDuration(stats.todayFocusSeconds)
-                    )
-
-                    MetricTileCard(
-                        modifier = Modifier.weight(1f),
-                        shape = horizontalSegmentedShape(index = 1, count = 2),
-                        icon = R.drawable.ic_check,
-                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
-                        valueColor = MaterialTheme.colorScheme.secondary,
-                        label = stringResource(R.string.label_sessions),
-                        value = stats.todaySessionsCount.toString()
-                    )
                 }
-            }
-        }
 
-        // --- Section 2: Streaks Card ---
-        Surface(
-            shape = streaksShapes.shape,
-            color = CustomColors.cardContainerColor,
-            border = CustomColors.cardBorder,
-            tonalElevation = 1.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(11.dp)
-            ) {
-                AnalyzeCardHeader(
-                    icon = R.drawable.ic_streak,
-                    title = stringResource(R.string.title_streaks),
-                    iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    iconBg = MaterialTheme.colorScheme.tertiaryContainer
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Horizontal Expressive Segmented Row: [ Current Streak ] [ Best Streak ]
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    MetricTileCard(
-                        modifier = Modifier.weight(1f),
-                        shape = horizontalSegmentedShape(index = 0, count = 2),
-                        icon = R.drawable.ic_streak,
-                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                        iconBg = MaterialTheme.colorScheme.tertiaryContainer,
-                        valueColor = MaterialTheme.colorScheme.tertiary,
+                    EditorialStatColumn(
+                        value = stats.currentStreak.toString(),
+                        unit = if (stats.currentStreak == 1) "day" else "days",
                         label = stringResource(R.string.label_current_streak),
-                        value = "${stats.currentStreak}d"
+                        valueColor = if (stats.currentStreak > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
                     )
 
-                    MetricTileCard(
-                        modifier = Modifier.weight(1f),
-                        shape = horizontalSegmentedShape(index = 1, count = 2),
-                        icon = R.drawable.ic_star,
-                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
-                        valueColor = MaterialTheme.colorScheme.secondary,
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .width(1.dp)
+                            .fillMaxHeight(0.75f)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+                    )
+
+                    EditorialStatColumn(
+                        value = stats.bestStreak.toString(),
+                        unit = if (stats.bestStreak == 1) "day" else "days",
                         label = stringResource(R.string.label_best_streak),
-                        value = "${stats.bestStreak}d"
+                        valueColor = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                if (stats.bestStreak > 0) {
+                    LinearWavyProgressIndicator(
+                        progress = { animatedStreakProgress },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.tertiary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
                     )
                 }
             }
         }
 
-        // --- Section 3: Activity Log Card ---
+        // 3. Monthly Activity — Google Calendar–Style Open Calendar + Soft Tonal Summary Tiles
         Surface(
-            shape = activityLogShapes.shape,
+            shape = ExpressiveCardShape,
             color = CustomColors.cardContainerColor,
-            border = CustomColors.cardBorder,
-            tonalElevation = 1.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            ActivityLogContent(
+            MonthlyActivityCardContent(
                 stats = stats,
                 yearMonth = yearMonth,
+                today = today,
                 onPreviousMonth = onPreviousMonth,
-                onNextMonth = onNextMonth
+                onNextMonth = onNextMonth,
+                onResetToCurrentMonth = onResetToCurrentMonth,
+                onDayClick = onDayClick
             )
         }
 
-        // --- Section 4: Lifetime Focus Card ---
+        // 4. All-Time Summary — Grounded Pixel Editorial Card + Soft Borderless Tiles
         Surface(
-            shape = lifetimeFocusShapes.shape,
+            shape = ExpressiveCardShape,
             color = CustomColors.cardContainerColor,
-            border = CustomColors.cardBorder,
-            tonalElevation = 1.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 16.dp)
+            modifier = Modifier.fillMaxWidth()
         ) {
-            LifetimeFocusContent(stats = stats)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.title_lifetime_focus),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.5.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = AnalyzeViewModel.formatDuration(stats.lifetimeFocusSeconds),
+                        style = MaterialTheme.typography.headlineLargeEmphasized.copy(
+                            fontFamily = LocalAppFonts.current.topBarTitle,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 36.sp,
+                            letterSpacing = (-0.8).sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = stringResource(R.string.label_total_focus_time),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SoftTonalStatTile(
+                        value = stats.lifetimeSessionsCount.toString(),
+                        label = stringResource(R.string.label_total_sessions),
+                        modifier = Modifier.weight(1f)
+                    )
+                    SoftTonalStatTile(
+                        value = "${stats.lifetimeFocusDays}d",
+                        label = stringResource(R.string.label_focus_days),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
         Spacer(
@@ -268,359 +433,407 @@ fun OverviewTab(
 }
 
 @Composable
-private fun LifetimeFocusContent(stats: OverviewStats) {
+private fun EditorialStatColumn(
+    value: String,
+    unit: String,
+    label: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
     Column(
-        modifier = Modifier.padding(11.dp)
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        AnalyzeCardHeader(
-            icon = R.drawable.ic_sparkles,
-            title = stringResource(R.string.title_lifetime_focus),
-            trailingContent = {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
-                    border = androidx.compose.foundation.BorderStroke(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
-                    )
-                ) {
-                    Text(
-                        text = stringResource(R.string.badge_overview),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 9.sp,
-                            letterSpacing = 0.5.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
-                    )
-                }
-            }
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // 3 Metric Tiles: Horizontal Expressive Segmented Group
         Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.displaySmallEmphasized.copy(
+                    fontFamily = LocalAppFonts.current.topBarTitle,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 36.sp,
+                    letterSpacing = (-0.8).sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = valueColor,
+                modifier = Modifier.alignByBaseline()
+            )
+            Text(
+                text = unit,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.alignByBaseline()
+            )
+        }
+
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SoftTonalStatTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    Surface(
+        shape = SoftInnerTileShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+        modifier = modifier
+    ) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            MetricTileCard(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                shape = horizontalSegmentedShape(index = 0, count = 3),
-                icon = R.drawable.ic_focus,
-                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                iconBg = MaterialTheme.colorScheme.primaryContainer,
-                valueColor = MaterialTheme.colorScheme.primary,
-                label = stringResource(R.string.label_total_focus_time),
-                value = AnalyzeViewModel.formatDuration(stats.lifetimeFocusSeconds),
-                minLabelLines = 2
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMediumEmphasized.copy(
+                    fontFamily = LocalAppFonts.current.topBarTitle,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = valueColor,
+                maxLines = 1
             )
-
-            MetricTileCard(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                shape = horizontalSegmentedShape(index = 1, count = 3),
-                icon = R.drawable.ic_list,
-                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                iconBg = MaterialTheme.colorScheme.secondaryContainer,
-                valueColor = MaterialTheme.colorScheme.secondary,
-                label = stringResource(R.string.label_total_sessions),
-                value = stats.lifetimeSessionsCount.toString(),
-                minLabelLines = 2
-            )
-
-            MetricTileCard(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                shape = horizontalSegmentedShape(index = 2, count = 3),
-                icon = R.drawable.ic_calendar,
-                iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                iconBg = MaterialTheme.colorScheme.tertiaryContainer,
-                valueColor = MaterialTheme.colorScheme.tertiary,
-                label = stringResource(R.string.label_focus_days),
-                value = "${stats.lifetimeFocusDays}d",
-                minLabelLines = 2
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
             )
         }
     }
 }
 
 @Composable
-private fun ActivityLogContent(
+private fun MonthlyActivityCardContent(
     stats: OverviewStats,
     yearMonth: YearMonth,
+    today: LocalDate,
     onPreviousMonth: () -> Unit,
-    onNextMonth: () -> Unit
+    onNextMonth: () -> Unit,
+    onResetToCurrentMonth: () -> Unit,
+    onDayClick: (LocalDate) -> Unit
 ) {
-    val currentFormattedMonth = remember(yearMonth) {
-        yearMonth.atDay(1).format(DateTimeFormatter.ofPattern("MMM", Locale.getDefault())).uppercase()
+    val haptic = LocalHapticFeedback.current
+    val isCurrentMonth = YearMonth.from(today) == yearMonth
+    val todayDayOfMonth = today.dayOfMonth
+    val maxDaysInMonth = yearMonth.lengthOfMonth()
+
+    val maxMonthMinutes = remember(stats.monthDayFocusMinutes) {
+        stats.monthDayFocusMinutes.values.maxOrNull()?.coerceAtLeast(25) ?: 25
     }
 
-    val today = LocalDate.now()
-    val todayDayOfMonth = today.dayOfMonth
-    val isCurrentMonth = YearMonth.from(today) == yearMonth
-    val haptic = LocalHapticFeedback.current
+    val weekRows = remember(yearMonth, stats.monthActiveDays, stats.monthDayFocusMinutes, isCurrentMonth, todayDayOfMonth, today) {
+        val leadingBlanks = yearMonth.atDay(1).dayOfWeek.value - 1
+        val totalSlots = leadingBlanks + maxDaysInMonth
+        val numWeeks = (totalSlots + 6) / 7
+        (0 until numWeeks).map { week ->
+            (0 until 7).map { col ->
+                val dayNumber = week * 7 + col - leadingBlanks + 1
+                if (dayNumber in 1..maxDaysInMonth) {
+                    val cellDate = yearMonth.atDay(dayNumber)
+                    val mins = stats.monthDayFocusMinutes[dayNumber]
+                        ?: if (stats.monthActiveDays.contains(dayNumber)) 25 else 0
+                    CalendarDayCell(
+                        dayNumber = dayNumber,
+                        isToday = isCurrentMonth && dayNumber == todayDayOfMonth,
+                        isFuture = cellDate.isAfter(today),
+                        focusMinutes = mins
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+    }
 
     Column(
-        modifier = Modifier.padding(11.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Single Combined Header Row: [ (📅) Activity Log ] ... [ [ AUG ] [ < > ] ]
+        // Header: Pure Typography Month Name + Optional "Today" Reset Pill + < >
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left: Title with Icon Badge
+            val navOffsetSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+            val navScaleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+            val navEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_calendar),
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                AnimatedContent(
+                    targetState = yearMonth,
+                    transitionSpec = {
+                        expressiveDirectionalTextTransition(
+                            forward = targetState > initialState,
+                            spatialSpec = navOffsetSpec,
+                            scaleSpec = navScaleSpec,
+                            effectsSpec = navEffectsSpec
+                        )
+                    },
+                    label = "overviewCalendarMonthTitle"
+                ) { month ->
+                    val pattern = if (month.year == today.year) "MMMM" else "MMM yyyy"
+                    Text(
+                        text = month.atDay(1).format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault())),
+                        style = MaterialTheme.typography.headlineSmallEmphasized.copy(
+                            fontFamily = LocalAppFonts.current.topBarTitle,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 22.sp,
+                            letterSpacing = (-0.4).sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
-                Text(
-                    text = stringResource(R.string.title_activity_log),
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
+                AnimatedVisibility(
+                    visible = !isCurrentMonth,
+                    enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                ) {
+                    Surface(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onResetToCurrentMonth()
+                        },
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ) {
+                        Text(
+                            text = "Today",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 10.5.sp
+                            ),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp)
+                        )
+                    }
+                }
+            }
+
+            ButtonGroup(
+                overflowIndicator = { menuState ->
+                    ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
+                },
+                modifier = Modifier.wrapContentWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+            ) {
+                customItem(
+                    buttonGroupContent = {
+                        FilledTonalToggleButton(
+                            checked = false,
+                            onCheckedChange = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onPreviousMonth()
+                            },
+                            shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                            colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.size(width = 38.dp, height = 34.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_chevron_left),
+                                contentDescription = stringResource(R.string.action_previous),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    },
+                    menuContent = {}
+                )
+
+                customItem(
+                    buttonGroupContent = {
+                        FilledTonalToggleButton(
+                            checked = false,
+                            onCheckedChange = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onNextMonth()
+                            },
+                            shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                            colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.size(width = 38.dp, height = 34.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_chevron_right),
+                                contentDescription = stringResource(R.string.action_next),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    },
+                    menuContent = {}
                 )
             }
+        }
 
-            // Right: [ Month Pill (No icon) ] [ < > Connected ButtonGroup ]
+        // Expressive Tonal Weekday Pill Strip (highlights today's weekday on current month)
+        val todayWeekdayIndex = today.dayOfWeek.value - 1
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.38f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp, horizontal = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // Month Pill (without icon, compact)
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = CustomColors.innerCardContainerColor,
-                    border = androidx.compose.foundation.BorderStroke(
-                        width = 1.dp,
-                        color = CustomColors.innerCardBorderColor
-                    )
-                ) {
-                    val navOffsetSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
-                    val navScaleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-                    val navEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-                    AnimatedContent(
-                        targetState = yearMonth,
-                        transitionSpec = {
-                            expressiveDirectionalTextTransition(
-                                forward = targetState > initialState,
-                                spatialSpec = navOffsetSpec,
-                                scaleSpec = navScaleSpec,
-                                effectsSpec = navEffectsSpec
-                            )
+                CALENDAR_WEEKDAY_INITIALS.forEachIndexed { idx, initial ->
+                    val highlightWeekday = isCurrentMonth && idx == todayWeekdayIndex
+                    Text(
+                        text = initial,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (highlightWeekday) FontWeight.Bold else FontWeight.SemiBold,
+                            fontSize = 11.sp
+                        ),
+                        color = if (highlightWeekday) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                         },
-                        label = "overviewMonthTransition"
-                    ) { month ->
-                        Text(
-                            text = month.atDay(1).format(DateTimeFormatter.ofPattern("MMM", Locale.getDefault())).uppercase(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.5.sp,
-                                letterSpacing = 0.5.sp
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                        )
-                    }
-                }
-
-                // < > Connected ButtonGroup
-                ButtonGroup(
-                    overflowIndicator = { menuState ->
-                        ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
-                    },
-                    modifier = Modifier.wrapContentWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
-                ) {
-                    customItem(
-                        buttonGroupContent = {
-                            FilledTonalToggleButton(
-                                checked = false,
-                                onCheckedChange = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onPreviousMonth()
-                                },
-                                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                                colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
-                                    containerColor = CustomColors.innerCardContainerColor,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                border = androidx.compose.foundation.BorderStroke(
-                                    width = 1.dp,
-                                    color = CustomColors.innerCardBorderColor
-                                ),
-                                contentPadding = PaddingValues(0.dp),
-                                modifier = Modifier.size(width = 34.dp, height = 30.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_chevron_left),
-                                    contentDescription = "Previous Month",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        },
-                        menuContent = {}
-                    )
-
-                    customItem(
-                        buttonGroupContent = {
-                            FilledTonalToggleButton(
-                                checked = false,
-                                onCheckedChange = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onNextMonth()
-                                },
-                                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                                colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
-                                    containerColor = CustomColors.innerCardContainerColor,
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                border = androidx.compose.foundation.BorderStroke(
-                                    width = 1.dp,
-                                    color = CustomColors.innerCardBorderColor
-                                ),
-                                contentPadding = PaddingValues(0.dp),
-                                modifier = Modifier.size(width = 34.dp, height = 30.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_chevron_right),
-                                    contentDescription = "Next Month",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        },
-                        menuContent = {}
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Precompute the entire 7x6 month grid once outside composition rendering
-        val maxDaysInMonth = yearMonth.lengthOfMonth()
-        val gridRows = remember(yearMonth, stats.monthActiveDays, isCurrentMonth, todayDayOfMonth) {
-            val firstDayOfWeek = yearMonth.atDay(1).dayOfWeek.value - 1 // Monday = 0 ... Sunday = 6
-
-            (0 until 7).map { row ->
-                (0 until 6).map { col ->
-                    val slotIndex = col * 7 + row
-                    val dayNumber = slotIndex - firstDayOfWeek + 1
-                    if (dayNumber in 1..maxDaysInMonth) {
-                        ActivityLogCell(
-                            dayNumber = dayNumber,
-                            isToday = isCurrentMonth && dayNumber == todayDayOfMonth,
-                            isFocused = stats.monthActiveDays.contains(dayNumber)
-                        )
-                    } else {
-                        null
-                    }
-                }
-            }
-        }
-
+        // M3 Expressive Calendar Grid: Connected Streak Capsules + Cookie7Sided Today + Past/Future Contrast
         val primaryColor = MaterialTheme.colorScheme.primary
         val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
         val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
         val onPrimaryContainerColor = MaterialTheme.colorScheme.onPrimaryContainer
-        val surfaceContainerColor = CustomColors.innerCardContainerColor
+        val surfaceContainerHighest = MaterialTheme.colorScheme.surfaceContainerHighest
+        val onSurfaceColor = MaterialTheme.colorScheme.onSurface
         val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
+        val todayCookieShape = MaterialShapes.Cookie7Sided.toShape()
+        val todayBorder = remember(primaryColor) { BorderStroke(1.5.dp, primaryColor) }
 
-        val todayBorder = remember(primaryColor) { androidx.compose.foundation.BorderStroke(1.2.dp, primaryColor) }
-        val focusedBorder = remember(primaryColor) { androidx.compose.foundation.BorderStroke(1.dp, primaryColor) }
-
-        // Vertical Weekday Calendar Heatmap (7 Rows: Mon-Sun x 6 Columns) with Directional Slide
         val gridEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         val gridSpatial = spring<IntOffset>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         )
         AnimatedContent(
-            targetState = Pair(yearMonth, gridRows),
+            targetState = Pair(yearMonth, weekRows),
             contentKey = { it.first },
             transitionSpec = {
                 val dir = if (targetState.first > initialState.first) 1 else -1
                 (fadeIn(gridEffects) + slideInHorizontally(gridSpatial) { dir * (it / 6) }) togetherWith
                     (fadeOut(gridEffects) + slideOutHorizontally(gridSpatial) { -dir * (it / 6) })
             },
-            label = "overviewCalendarGridTransition"
-        ) { (_, rows) ->
+            label = "pixelCalendarTransition"
+        ) { (animatedMonth, rows) ->
             Column(
-                verticalArrangement = Arrangement.spacedBy(2.5.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 26.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                rows.forEachIndexed { row, cols ->
+                rows.forEach { week ->
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left Weekday Label
-                        Box(
-                            modifier = Modifier
-                                .width(22.dp)
-                                .aspectRatio(1f),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            Text(
-                                text = ACTIVITY_LOG_WEEK_DAYS[row],
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 9.sp
-                                ),
-                                color = onSurfaceVariantColor.copy(alpha = 0.7f)
-                            )
-                        }
-
-                        // 6 Columns of Day Cells (1:1 Compact Squares)
-                        cols.forEach { cell ->
+                        week.forEachIndexed { colIndex, cell ->
                             if (cell != null) {
+                                val isFocused = cell.focusMinutes > 0
+                                val prevFocused = colIndex > 0 && (week[colIndex - 1]?.focusMinutes ?: 0) > 0
+                                val nextFocused = colIndex < 6 && (week[colIndex + 1]?.focusMinutes ?: 0) > 0
+                                val ratio = if (isFocused) {
+                                    (cell.focusMinutes.toFloat() / maxMonthMinutes.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+
+                                // Expressive connected streak capsule shapes vs organic Today scallop
+                                val cellShape = when {
+                                    cell.isToday && !prevFocused && !nextFocused -> todayCookieShape
+                                    isFocused && prevFocused && nextFocused -> RoundedCornerShape(6.dp)
+                                    isFocused && prevFocused -> RoundedCornerShape(
+                                        topStart = 6.dp,
+                                        bottomStart = 6.dp,
+                                        topEnd = 22.dp,
+                                        bottomEnd = 22.dp
+                                    )
+                                    isFocused && nextFocused -> RoundedCornerShape(
+                                        topStart = 22.dp,
+                                        bottomStart = 22.dp,
+                                        topEnd = 6.dp,
+                                        bottomEnd = 6.dp
+                                    )
+                                    isFocused -> CircleShape
+                                    else -> CircleShape
+                                }
+
+                                val cellBg = when {
+                                    isFocused && ratio > 0.66f -> primaryColor
+                                    isFocused && ratio > 0.33f -> primaryColor.copy(alpha = 0.68f)
+                                    isFocused -> primaryContainerColor
+                                    cell.isToday -> primaryContainerColor.copy(alpha = 0.7f)
+                                    cell.isFuture -> Color.Transparent
+                                    else -> surfaceContainerHighest.copy(alpha = 0.32f)
+                                }
+                                val cellTextColor = when {
+                                    isFocused && ratio > 0.33f -> onPrimaryColor
+                                    isFocused -> onPrimaryContainerColor
+                                    cell.isToday -> primaryColor
+                                    cell.isFuture -> onSurfaceVariantColor.copy(alpha = 0.3f)
+                                    else -> onSurfaceColor.copy(alpha = 0.72f)
+                                }
+
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .aspectRatio(1f)
-                                        .clip(ActivityDayShape)
+                                        .padding(vertical = 2.dp, horizontal = if (isFocused && (prevFocused || nextFocused)) 0.dp else 2.dp)
+                                        .clip(cellShape)
+                                        .background(cellBg)
                                         .then(
-                                            when {
-                                                cell.isFocused && cell.isToday -> Modifier
-                                                    .background(primaryColor)
-                                                    .border(todayBorder, ActivityDayShape)
-                                                cell.isFocused -> Modifier
-                                                    .background(primaryColor)
-                                                    .border(focusedBorder, ActivityDayShape)
-                                                cell.isToday -> Modifier
-                                                    .background(primaryContainerColor)
-                                                    .border(todayBorder, ActivityDayShape)
-                                                else -> Modifier.background(surfaceContainerColor)
+                                            if (cell.isToday && !isFocused) {
+                                                Modifier.border(todayBorder, cellShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .then(
+                                            if (!cell.isFuture) {
+                                                Modifier.clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onDayClick(animatedMonth.atDay(cell.dayNumber))
+                                                }
+                                            } else {
+                                                Modifier
                                             }
                                         ),
                                     contentAlignment = Alignment.Center
@@ -628,22 +841,19 @@ private fun ActivityLogContent(
                                     Text(
                                         text = cell.dayNumber.toString(),
                                         style = MaterialTheme.typography.bodySmall.copy(
-                                            fontWeight = if (cell.isToday || cell.isFocused) FontWeight.Bold else FontWeight.Normal,
-                                            fontSize = 9.sp
+                                            fontWeight = if (cell.isToday || isFocused) FontWeight.Bold else FontWeight.Medium,
+                                            fontSize = 12.sp,
+                                            fontFeatureSettings = "tnum"
                                         ),
-                                        color = when {
-                                            cell.isFocused -> onPrimaryColor
-                                            cell.isToday -> onPrimaryContainerColor
-                                            else -> onSurfaceVariantColor
-                                        }
+                                        color = cellTextColor
                                     )
                                 }
                             } else {
-                                // Blank slot maintaining perfect square aspect ratio
                                 Spacer(
                                     modifier = Modifier
                                         .weight(1f)
                                         .aspectRatio(1f)
+                                        .padding(2.dp)
                                 )
                             }
                         }
@@ -652,44 +862,26 @@ private fun ActivityLogContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-
-        // Bottom 3 Metric Tiles: Horizontal Expressive Segmented Group
+        // Grounded Soft Borderless Monthly Summary Tiles
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Days Focused
-            CompactSummaryTile(
-                modifier = Modifier.weight(1f),
-                shape = horizontalSegmentedShape(index = 0, count = 3, outerCornerRadius = 10.dp),
+            SoftTonalStatTile(
+                value = "${stats.monthDaysFocused}/$maxDaysInMonth",
                 label = stringResource(R.string.label_days_focused),
-                value = "${stats.monthDaysFocused} of $maxDaysInMonth",
                 valueColor = MaterialTheme.colorScheme.primary,
-                cardBg = CustomColors.innerCardContainerColor,
-                cardBorder = CustomColors.innerCardBorderColor
+                modifier = Modifier.weight(1f)
             )
-
-            // Avg Focus Day
-            CompactSummaryTile(
-                modifier = Modifier.weight(1f),
-                shape = horizontalSegmentedShape(index = 1, count = 3, outerCornerRadius = 10.dp),
-                label = stringResource(R.string.label_avg_focus_day),
+            SoftTonalStatTile(
                 value = AnalyzeViewModel.formatDuration(stats.monthAvgDailySeconds),
-                valueColor = MaterialTheme.colorScheme.tertiary,
-                cardBg = CustomColors.innerCardContainerColor,
-                cardBorder = CustomColors.innerCardBorderColor
+                label = stringResource(R.string.label_avg_focus_day),
+                modifier = Modifier.weight(1f)
             )
-
-            // Total Focus
-            CompactSummaryTile(
-                modifier = Modifier.weight(1f),
-                shape = horizontalSegmentedShape(index = 2, count = 3, outerCornerRadius = 10.dp),
-                label = stringResource(R.string.label_total_focus),
+            SoftTonalStatTile(
                 value = AnalyzeViewModel.formatDuration(stats.monthTotalFocusSeconds),
-                valueColor = MaterialTheme.colorScheme.secondary,
-                cardBg = CustomColors.innerCardContainerColor,
-                cardBorder = CustomColors.innerCardBorderColor
+                label = stringResource(R.string.label_total_focus),
+                modifier = Modifier.weight(1f)
             )
         }
     }

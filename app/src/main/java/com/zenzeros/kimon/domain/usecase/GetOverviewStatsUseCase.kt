@@ -33,6 +33,7 @@ class GetOverviewStatsUseCase(
             val todaySessionsCount = todaySessions.size
 
             val monthActiveDays = mutableSetOf<Int>()
+            val monthDayFocusSecs = mutableMapOf<Int, Long>()
             var monthTotalFocusSecs = 0L
 
             for (session in monthSessions) {
@@ -40,6 +41,7 @@ class GetOverviewStatsUseCase(
                     monthTotalFocusSecs += session.actualDurationSeconds
                     val dayOfMonth = Instant.ofEpochMilli(session.startTimeEpochMs).atZone(zone).dayOfMonth
                     monthActiveDays.add(dayOfMonth)
+                    monthDayFocusSecs[dayOfMonth] = (monthDayFocusSecs[dayOfMonth] ?: 0L) + session.actualDurationSeconds
                 }
             }
 
@@ -65,7 +67,8 @@ class GetOverviewStatsUseCase(
                 lifetimeFocusSeconds = lifetimeFocusSecs,
                 lifetimeSessionsCount = lifetimeSessionsCount,
                 lifetimeFocusDays = streaks.totalFocusDays,
-                monthActiveDays = monthActiveDays
+                monthActiveDays = monthActiveDays,
+                monthDayFocusMinutes = monthDayFocusSecs.mapValues { (_, secs) -> (secs / 60L).toInt().coerceAtLeast(1) }
             )
         }
     }

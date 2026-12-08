@@ -73,6 +73,16 @@ class AnalyzeViewModel(
         }
     }
 
+    fun resetOverviewMonthToCurrent() {
+        _overviewMonth.value = YearMonth.now()
+    }
+
+    fun selectDay(date: LocalDate) {
+        if (!date.isAfter(LocalDate.now())) {
+            _selectedDay.value = date
+        }
+    }
+
     fun previousDay() {
         _selectedDay.value = _selectedDay.value.minusDays(1)
     }
