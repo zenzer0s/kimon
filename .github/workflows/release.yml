@@ -37,9 +37,15 @@ jobs:
         run: |
           mkdir -p dist
           cp app/build/outputs/apk/release/*.apk dist/
-          [ -f app/build/outputs/mapping/release/mapping.txt ] && \
-            cp app/build/outputs/mapping/release/mapping.txt "dist/mapping-${GITHUB_REF_NAME}.txt" || true
           ( cd dist && sha256sum * > SHA256SUMS.txt )
+
+      - name: Upload R8 mapping artifact
+        if: ${{ hashFiles('app/build/outputs/mapping/release/mapping.txt') != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mapping-${{ github.ref_name }}
+          path: app/build/outputs/mapping/release/mapping.txt
+          retention-days: 90
 
       - name: Extract release notes
         run: |
