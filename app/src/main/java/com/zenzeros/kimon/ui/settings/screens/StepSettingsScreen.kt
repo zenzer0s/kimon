@@ -52,7 +52,6 @@ import com.zenzeros.kimon.R
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.settings.SettingsUiState
 import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
-import com.zenzeros.kimon.ui.settings.components.SettingsInfoBanner
 import com.zenzeros.kimon.ui.settings.components.SettingsNavListItem
 import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
 import com.zenzeros.kimon.ui.settings.components.SettingsStepperListItem
@@ -231,17 +230,6 @@ fun StepSettingsScreen(
                         )
                     }
                 }
-            )
-
-            Spacer(Modifier.height(18.dp))
-
-            // ==========================================
-            // 3. Hardware Info Banner
-            // ==========================================
-            SettingsInfoBanner(
-                iconRes = R.drawable.ic_privacy,
-                title = stringResource(R.string.settings_step_info_title),
-                description = stringResource(R.string.settings_step_info_desc)
             )
 
             Spacer(Modifier.height(28.dp))
