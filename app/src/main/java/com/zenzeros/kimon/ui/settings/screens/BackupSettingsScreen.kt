@@ -113,7 +113,7 @@ fun BackupSettingsScreen(
                     Toast.makeText(context, resources.getString(R.string.backup_error), Toast.LENGTH_LONG).show()
                 is BackupUiEvent.RestoreSuccess -> {
                     val summary = event.summary
-                    val msg = "Restored: ${summary?.focusSessionsRestored ?: 0} sessions, ${summary?.tasksRestored ?: 0} tasks, ${summary?.sleepSessionsRestored ?: 0} sleep logs, ${summary?.stepRecordsRestored ?: 0} step days"
+                    val msg = "Restored: ${summary?.focusSessionsRestored ?: 0} sessions, ${summary?.tasksRestored ?: 0} tasks, ${summary?.habitsRestored ?: 0} habits, ${summary?.sleepSessionsRestored ?: 0} sleep logs, ${summary?.stepRecordsRestored ?: 0} step days"
                     Toast.makeText(context, "${resources.getString(R.string.restore_success)}\n$msg", Toast.LENGTH_LONG).show()
                 }
                 BackupUiEvent.RestoreError ->
@@ -150,7 +150,6 @@ fun BackupSettingsScreen(
             topBar = {
                 KimonSettingsTopAppBar(
                     title = stringResource(R.string.settings_section_data),
-                    subtitle = "Export, restore & reset data",
                     onBack = onBack,
                     scrollBehavior = scrollBehavior
                 )
@@ -195,8 +194,6 @@ fun BackupSettingsScreen(
                     title = stringResource(R.string.backup_restore_title),
                     subtitle = stringResource(R.string.backup_restore_desc),
                     iconRes = R.drawable.ic_restore,
-                    iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     index = 1,
                     count = 2,
                     onClick = {
@@ -227,7 +224,7 @@ fun BackupSettingsScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         SettingsIconBadge(
                             iconRes = R.drawable.ic_delete,
@@ -410,9 +407,7 @@ fun BackupSettingsScreen(
                 SettingsIconBadge(
                     iconRes = R.drawable.ic_delete,
                     containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    size = 44.dp,
-                    iconSize = 22.dp
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
                 )
             },
             title = {

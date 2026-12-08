@@ -80,7 +80,6 @@ fun AlarmSettingsScreen(
         topBar = {
             KimonSettingsTopAppBar(
                 title = stringResource(R.string.settings_section_sound),
-                subtitle = "Alerts, haptics & audio routing",
                 onBack = onBack,
                 scrollBehavior = scrollBehavior
             )
@@ -109,7 +108,7 @@ fun AlarmSettingsScreen(
             SettingsNavListItem(
                 title = stringResource(R.string.settings_alarm_sound_picker),
                 subtitle = state.alarmSoundTitle,
-                iconRes = R.drawable.ic_alarm_sound,
+                iconRes = R.drawable.ic_music_note,
                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                 iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 index = 0,
@@ -137,7 +136,7 @@ fun AlarmSettingsScreen(
             SettingsSwitchListItem(
                 title = stringResource(R.string.settings_sound_enabled),
                 subtitle = stringResource(R.string.settings_sound_enabled_desc),
-                iconRes = R.drawable.ic_auto_break,
+                iconRes = R.drawable.ic_volume_up,
                 checked = state.soundEnabled,
                 activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
                 activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -151,8 +150,6 @@ fun AlarmSettingsScreen(
                 subtitle = stringResource(R.string.settings_vibration_enabled_desc),
                 iconRes = R.drawable.ic_vibration,
                 checked = state.vibrationEnabled,
-                activeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                activeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 index = 2,
                 count = 3,
                 onCheckedChange = { enabled ->
@@ -186,8 +183,6 @@ fun AlarmSettingsScreen(
                 subtitle = stringResource(R.string.settings_headphone_mode_desc),
                 iconRes = R.drawable.ic_headphone_note,
                 checked = state.headphoneMode,
-                activeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                activeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 index = 0,
                 count = 1,
                 onCheckedChange = onToggleMediaVolume

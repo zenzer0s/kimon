@@ -35,15 +35,13 @@ fun KimonSettingsTopAppBar(
     title: String,
     onBack: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior,
-    subtitle: String? = null,
     large: Boolean = false
 ) {
     val haptic = LocalHapticFeedback.current
     val colors = TopAppBarDefaults.topAppBarColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        subtitleContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+        titleContentColor = MaterialTheme.colorScheme.onSurface
     )
 
     val titleContent: @Composable () -> Unit = {
@@ -54,16 +52,6 @@ fun KimonSettingsTopAppBar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-    }
-
-    val subtitleContent: (@Composable () -> Unit)? = subtitle?.let {
-        {
-            Text(
-                text = it,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
     }
 
     val navIcon: @Composable () -> Unit = {
@@ -95,7 +83,6 @@ fun KimonSettingsTopAppBar(
     if (large) {
         LargeFlexibleTopAppBar(
             title = titleContent,
-            subtitle = subtitleContent,
             navigationIcon = navIcon,
             colors = colors,
             scrollBehavior = scrollBehavior
@@ -103,7 +90,6 @@ fun KimonSettingsTopAppBar(
     } else {
         MediumFlexibleTopAppBar(
             title = titleContent,
-            subtitle = subtitleContent,
             navigationIcon = navIcon,
             colors = colors,
             scrollBehavior = scrollBehavior

@@ -57,7 +57,6 @@ fun AppearanceSettingsScreen(
         topBar = {
             KimonSettingsTopAppBar(
                 title = stringResource(R.string.settings_section_appearance),
-                subtitle = "Themes, palettes & dark mode",
                 onBack = onBack,
                 scrollBehavior = scrollBehavior
             )
@@ -94,8 +93,6 @@ fun AppearanceSettingsScreen(
                 subtitle = stringResource(R.string.settings_amoled_black_desc),
                 iconRes = R.drawable.contrast,
                 checked = state.amoledBlack,
-                activeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                activeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 index = 1,
                 count = 2,
                 onCheckedChange = onToggleAmoledBlack

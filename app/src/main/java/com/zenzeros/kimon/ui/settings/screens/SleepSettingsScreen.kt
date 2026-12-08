@@ -112,7 +112,6 @@ fun SleepSettingsScreen(
         topBar = {
             KimonSettingsTopAppBar(
                 title = stringResource(R.string.settings_section_sleep),
-                subtitle = "Nightly target & Health Connect",
                 onBack = onBack,
                 scrollBehavior = scrollBehavior
             )
@@ -206,10 +205,8 @@ fun SleepSettingsScreen(
             SettingsSwitchListItem(
                 title = stringResource(R.string.settings_health_connect_sync),
                 subtitle = stringResource(R.string.settings_health_connect_sync_desc),
-                iconRes = R.drawable.ic_sparkles,
+                iconRes = R.drawable.ic_health_connect,
                 checked = state.healthConnectSyncEnabled,
-                activeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                activeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 index = 0,
                 count = syncGroupCount,
                 onCheckedChange = { target ->
@@ -230,7 +227,7 @@ fun SleepSettingsScreen(
                 SettingsNavListItem(
                     title = stringResource(R.string.settings_sync_now),
                     subtitle = "Pull and push recent sleep logs",
-                    iconRes = R.drawable.ic_restore,
+                    iconRes = R.drawable.ic_sync,
                     iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     index = 1,
@@ -245,7 +242,7 @@ fun SleepSettingsScreen(
             // 3. Privacy & Detection Info Banner
             // ==========================================
             SettingsInfoBanner(
-                iconRes = R.drawable.ic_moon,
+                iconRes = R.drawable.ic_privacy,
                 title = stringResource(R.string.settings_sleep_info_title),
                 description = stringResource(R.string.settings_sleep_info_desc)
             )

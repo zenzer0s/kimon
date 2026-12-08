@@ -205,7 +205,6 @@ fun SettingsMainScreen(
         topBar = {
             KimonSettingsTopAppBar(
                 title = stringResource(R.string.title_settings),
-                subtitle = "Personalize focus, health & look",
                 onBack = onBack,
                 scrollBehavior = scrollBehavior,
                 large = true
@@ -236,8 +235,6 @@ fun SettingsMainScreen(
                 title = stringResource(R.string.settings_section_timer),
                 subtitle = focusSummary,
                 iconRes = R.drawable.ic_focus,
-                iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 index = 0,
                 count = 3,
                 onClick = { onNavigate(KimonNavKey.TimerSettings) }
@@ -246,9 +243,7 @@ fun SettingsMainScreen(
             SettingsNavListItem(
                 title = stringResource(R.string.settings_section_sound),
                 subtitle = soundSummary,
-                iconRes = R.drawable.ic_alarm_sound,
-                iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                iconRes = R.drawable.ic_volume_up,
                 index = 1,
                 count = 3,
                 onClick = { onNavigate(KimonNavKey.AlarmSettings) }
@@ -258,8 +253,6 @@ fun SettingsMainScreen(
                 title = stringResource(R.string.settings_section_appearance),
                 subtitle = appearanceSummary,
                 iconRes = R.drawable.palette,
-                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 index = 2,
                 count = 3,
                 onClick = { onNavigate(KimonNavKey.AppearanceSettings) }
@@ -275,8 +268,6 @@ fun SettingsMainScreen(
                 subtitle = sleepSummary,
                 iconRes = R.drawable.ic_moon,
                 checked = state.sleepMonitoringEnabled,
-                activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 index = 0,
                 count = 2,
                 onRowClick = { onNavigate(KimonNavKey.SleepSettings) },
@@ -289,8 +280,6 @@ fun SettingsMainScreen(
                 iconRes = R.drawable.ic_steps,
                 checked = state.stepCounterEnabled && isSensorAvailable,
                 switchEnabled = isSensorAvailable,
-                activeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                activeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 index = 1,
                 count = 2,
                 onRowClick = { onNavigate(KimonNavKey.StepSettings) },
@@ -306,8 +295,6 @@ fun SettingsMainScreen(
                 title = stringResource(R.string.settings_section_data),
                 subtitle = "Export, restore & reset data",
                 iconRes = R.drawable.ic_backup,
-                iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 index = 0,
                 count = 2,
                 onClick = { onNavigate(KimonNavKey.BackupSettings) }
@@ -316,9 +303,7 @@ fun SettingsMainScreen(
             SettingsNavListItem(
                 title = stringResource(R.string.settings_section_about),
                 subtitle = aboutSummary,
-                iconRes = R.drawable.ic_profile,
-                iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                iconRes = R.drawable.ic_info,
                 index = 1,
                 count = 2,
                 onClick = { onNavigate(KimonNavKey.AboutSettings) }

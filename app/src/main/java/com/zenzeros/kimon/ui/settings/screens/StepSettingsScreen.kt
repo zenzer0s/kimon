@@ -108,7 +108,6 @@ fun StepSettingsScreen(
         topBar = {
             KimonSettingsTopAppBar(
                 title = stringResource(R.string.settings_section_step),
-                subtitle = "Daily target & pedometer sensor",
                 onBack = onBack,
                 scrollBehavior = scrollBehavior
             )
@@ -202,17 +201,7 @@ fun StepSettingsScreen(
             SettingsNavListItem(
                 title = stringResource(R.string.settings_step_sensor_title),
                 subtitle = stringResource(R.string.settings_step_sensor_desc),
-                iconRes = R.drawable.ic_steps,
-                iconContainerColor = if (isRunning) {
-                    MaterialTheme.colorScheme.tertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                },
-                iconContentColor = if (isRunning) {
-                    MaterialTheme.colorScheme.onTertiaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                iconRes = R.drawable.ic_sensors,
                 index = 0,
                 count = 1,
                 onClick = null,
@@ -250,7 +239,7 @@ fun StepSettingsScreen(
             // 3. Hardware Info Banner
             // ==========================================
             SettingsInfoBanner(
-                iconRes = R.drawable.ic_steps,
+                iconRes = R.drawable.ic_privacy,
                 title = stringResource(R.string.settings_step_info_title),
                 description = stringResource(R.string.settings_step_info_desc)
             )

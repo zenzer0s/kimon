@@ -114,7 +114,7 @@ fun TimerSettingsScreen(
         listOf(
             SettingsSwitchItem(
                 checked = state.autoStartBreaks,
-                icon = R.drawable.ic_auto_break,
+                icon = R.drawable.ic_auto_break_start,
                 label = R.string.settings_auto_start_breaks,
                 description = R.string.settings_auto_start_breaks_desc,
                 onClick = onToggleAutoStartBreaks
@@ -162,7 +162,6 @@ fun TimerSettingsScreen(
         topBar = {
             KimonSettingsTopAppBar(
                 title = stringResource(R.string.title_focus_settings),
-                subtitle = "Durations, clock & automation",
                 onBack = onBack,
                 scrollBehavior = scrollBehavior
             )
@@ -256,7 +255,7 @@ fun TimerSettingsScreen(
                 title = stringResource(R.string.label_pomodoros),
                 subtitle = "Sessions before long break",
                 valueText = state.sessionsBeforeLongBreak.toString(),
-                iconRes = R.drawable.ic_focus,
+                iconRes = R.drawable.ic_repeat,
                 iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
                 iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 canDecrement = state.sessionsBeforeLongBreak > 1,
@@ -272,8 +271,6 @@ fun TimerSettingsScreen(
                 subtitle = "Extended rest after every ${state.sessionsBeforeLongBreak} sessions",
                 iconRes = R.drawable.ic_auto_break,
                 checked = isLongBreakEnabled,
-                activeContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                activeContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 index = 1,
                 count = 2,
                 onCheckedChange = onToggleLongBreakEnabled
@@ -340,6 +337,7 @@ fun TimerSettingsScreen(
                 SettingsSwitchListItem(
                     title = stringResource(R.string.settings_dial_tick_motion),
                     subtitle = stringResource(R.string.settings_dial_tick_motion_desc),
+                    iconRes = R.drawable.ic_dial_motion,
                     checked = state.dialTickAnimation,
                     index = 1,
                     count = clockGroupCount,
@@ -359,16 +357,6 @@ fun TimerSettingsScreen(
                     iconRes = item.icon,
                     checked = item.checked,
                     enabled = item.enabled,
-                    activeContainerColor = if (index % 2 == 0) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    },
-                    activeContentColor = if (index % 2 == 0) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onTertiaryContainer
-                    },
                     index = index,
                     count = switchItems.size,
                     onCheckedChange = item.onClick

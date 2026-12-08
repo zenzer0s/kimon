@@ -83,7 +83,6 @@ fun AboutSettingsScreen(
     val resources = LocalResources.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val cookieShape = MaterialShapes.Cookie7Sided.toShape()
     val squircleShape = MaterialShapes.Cookie12Sided.toShape()
 
     val packageInfo = remember {
@@ -110,7 +109,6 @@ fun AboutSettingsScreen(
         topBar = {
             KimonSettingsTopAppBar(
                 title = "About",
-                subtitle = "Version, updates & links",
                 onBack = onBack,
                 scrollBehavior = scrollBehavior
             )
@@ -281,7 +279,7 @@ fun AboutSettingsScreen(
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(cookieShape)
+                                .clip(CircleShape)
                         )
                     },
                     index = 0,
@@ -301,8 +299,6 @@ fun AboutSettingsScreen(
                     title = "Support Group",
                     subtitle = "t.me/zenzer0s_support",
                     iconRes = R.drawable.ic_telegram,
-                    iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     index = 0,
                     count = 3,
                     isExternal = true,
@@ -315,8 +311,6 @@ fun AboutSettingsScreen(
                     title = "GitHub Repository",
                     subtitle = "github.com/zenzer0s/kimon",
                     iconRes = R.drawable.ic_github,
-                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     index = 1,
                     count = 3,
                     isExternal = true,
@@ -328,9 +322,7 @@ fun AboutSettingsScreen(
                 SettingsNavListItem(
                     title = "Contribute & Feedback",
                     subtitle = "github.com/zenzer0s/kimon/issues",
-                    iconRes = R.drawable.ic_badge_check,
-                    iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    iconRes = R.drawable.ic_feedback,
                     index = 2,
                     count = 3,
                     isExternal = true,
@@ -352,8 +344,6 @@ fun AboutSettingsScreen(
                         "Latest stable release from GitHub"
                     },
                     iconRes = R.drawable.deployed_app_update,
-                    iconContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     index = 0,
                     count = 4,
                     trailingContent = if (isCheckingUpdate) {
@@ -395,9 +385,7 @@ fun AboutSettingsScreen(
                 SettingsNavListItem(
                     title = "Installed Date",
                     subtitle = installedDate,
-                    iconRes = R.drawable.ic_download,
-                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    iconRes = R.drawable.ic_calendar,
                     index = 1,
                     count = 4,
                     onClick = null
@@ -409,8 +397,6 @@ fun AboutSettingsScreen(
                     title = "Version",
                     subtitle = "$versionName ($versionCode)",
                     iconRes = R.drawable.ic_hash,
-                    iconContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     index = 2,
                     count = 4,
                     onClick = null
@@ -421,9 +407,7 @@ fun AboutSettingsScreen(
                 SettingsNavListItem(
                     title = "License",
                     subtitle = "PolyForm Noncommercial 1.0.0",
-                    iconRes = R.drawable.ic_trophy,
-                    iconContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    iconContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    iconRes = R.drawable.ic_license,
                     index = 3,
                     count = 4,
                     isExternal = true,

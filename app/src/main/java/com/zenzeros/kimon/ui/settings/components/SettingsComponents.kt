@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -101,7 +102,7 @@ fun SettingsIconBadge(
     )
     Box(
         modifier = modifier
-            .size(size)
+            .requiredSize(size)
             .clip(shape)
             .background(animatedBg),
         contentAlignment = Alignment.Center
@@ -249,22 +250,21 @@ fun SettingsSwitchListItem(
     activeContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
 ) {
     val haptic = LocalHapticFeedback.current
-    val isVisuallyActive = checked && enabled
 
     SegmentedListItem(
         leadingContent = iconRes?.let { res ->
             {
                 SettingsIconBadge(
                     iconRes = res,
-                    containerColor = if (isVisuallyActive) {
+                    containerColor = if (enabled) {
                         activeContainerColor
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHighest
                     },
-                    contentColor = if (isVisuallyActive) {
+                    contentColor = if (enabled) {
                         activeContentColor
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                     }
                 )
             }
@@ -358,19 +358,19 @@ fun SettingsSplitSwitchListItem(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             SettingsIconBadge(
                 iconRes = iconRes,
-                containerColor = if (isVisuallyActive) {
+                containerColor = if (switchEnabled) {
                     activeContainerColor
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHighest
                 },
-                contentColor = if (isVisuallyActive) {
+                contentColor = if (switchEnabled) {
                     activeContentColor
                 } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                 }
             )
 
@@ -569,10 +569,10 @@ fun SettingsInfoBanner(
     title: String,
     description: String,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.tertiaryContainer,
-    contentColor: Color = MaterialTheme.colorScheme.onTertiaryContainer,
-    badgeContainerColor: Color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f),
-    badgeContentColor: Color = MaterialTheme.colorScheme.onTertiaryContainer
+    containerColor: Color = cardContainerColor,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    badgeContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    badgeContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
 ) {
     Surface(
         shape = cardShape,
@@ -591,9 +591,7 @@ fun SettingsInfoBanner(
                 SettingsIconBadge(
                     iconRes = iconRes,
                     containerColor = badgeContainerColor,
-                    contentColor = badgeContentColor,
-                    size = 36.dp,
-                    iconSize = 18.dp
+                    contentColor = badgeContentColor
                 )
 
                 Text(
