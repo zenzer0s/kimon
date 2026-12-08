@@ -16,6 +16,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+data class SleepNightPoint(
+    val date: LocalDate,
+    val dayShortLabel: String,
+    val durationMinutes: Long
+)
+
 data class SleepUiState(
     val latestSession: SleepSessionEntity? = null,
     val displayedSession: SleepSessionEntity? = null,
@@ -25,7 +31,8 @@ data class SleepUiState(
     val selectedDate: LocalDate? = null,
     val selectedDayLabel: String? = null,
     val sleepScore: Int = 0,
-    val sleepGoalMinutes: Int = 480
+    val sleepGoalMinutes: Int = 480,
+    val recentNights: List<SleepNightPoint> = emptyList()
 )
 
 class SleepViewModel(
@@ -81,6 +88,22 @@ class SleepViewModel(
             (durationRatio * 85).toInt().coerceIn(40, 100)
         } else 0
 
+        // Build 7-day rolling window ending on today
+        val dayFmt = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
+        val recentNights = (6 downTo 0).map { daysAgo ->
+            val d = today.minusDays(daysAgo.toLong())
+            val dStart = d.atStartOfDay(zone).toInstant().toEpochMilli()
+            val dEnd = d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val mins = sessions
+                .filter { it.endTimeEpochMs in (dStart + 1)..dEnd }
+                .sumOf { it.durationMinutes }
+            SleepNightPoint(
+                date = d,
+                dayShortLabel = d.format(dayFmt),
+                durationMinutes = mins
+            )
+        }
+
         SleepUiState(
             latestSession = latest,
             displayedSession = primarySession,
@@ -90,7 +113,8 @@ class SleepViewModel(
             selectedDate = selectedDate,
             selectedDayLabel = selectedDayLabel,
             sleepScore = score,
-            sleepGoalMinutes = goalMinutes
+            sleepGoalMinutes = goalMinutes,
+            recentNights = recentNights
         )
     }.stateIn(
         scope = viewModelScope,
@@ -109,6 +133,16 @@ class SleepViewModel(
         if (!current.isBefore(today)) return
         val next = current.plusDays(1)
         _selectedDate.value = if (!next.isBefore(today)) null else next
+    }
+
+    fun selectDate(date: LocalDate) {
+        val today = LocalDate.now()
+        if (date.isAfter(today)) return
+        _selectedDate.value = if (date == today) null else date
+    }
+
+    fun resetToToday() {
+        _selectedDate.value = null
     }
 
     companion object {

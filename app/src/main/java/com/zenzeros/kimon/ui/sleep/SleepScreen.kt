@@ -3,19 +3,25 @@
 package com.zenzeros.kimon.ui.sleep
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,15 +32,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalToggleButton
+import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,10 +58,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,20 +82,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
-import com.zenzeros.kimon.ui.analyze.components.AnalyzeCardHeader
-import com.zenzeros.kimon.ui.analyze.components.AnalyzeNavigationHeader
-import com.zenzeros.kimon.ui.analyze.components.MetricTileCard
-import com.zenzeros.kimon.ui.analyze.components.horizontalSegmentedShape
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.components.expressiveDirectionalTextTransition
-import com.zenzeros.kimon.ui.step.StepCard
 import com.zenzeros.kimon.ui.theme.CustomColors
-import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.cardShape
+import com.zenzeros.kimon.ui.theme.LocalAppFonts
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
+
+private val SleepCardShape = RoundedCornerShape(28.dp)
+private val SleepSoftTileShape = RoundedCornerShape(18.dp)
 
 @Composable
 fun SleepScreen(
@@ -80,41 +104,413 @@ fun SleepScreen(
             userSettingsRepository = (LocalContext.current.applicationContext as KimonApplication).userSettingsRepository
         )
     ),
-    showStepCounter: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") showStepCounter: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
 
-    val timeFormatter = remember { DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault()) }
+    val timeFormatter = remember { DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()) }
     val zone = remember { ZoneId.systemDefault() }
-
     val today = LocalDate.now(zone)
     val selectedDate = state.selectedDate ?: today
     val isSelectedDayToday = selectedDate == today
 
-    val selectedDateString = remember(selectedDate, isSelectedDayToday) {
-        if (isSelectedDayToday) null
-        else selectedDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
-    }
+    val activeSession = state.displayedSession
+    val durationMinutes = state.displayedDurationMinutes
+    val goalMinutes = state.sleepGoalMinutes.coerceAtLeast(60)
+    val goalPercentage = ((durationMinutes.toFloat() / goalMinutes.toFloat()) * 100f).toInt()
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .bouncyScroll()
             .verticalScroll(scrollState)
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
-        // Navigation Header: [ Left: Combined Day & Date Pill ] ... [ Right: ButtonGroup with < and > ]
-        AnalyzeNavigationHeader(
-            onPreviousClick = { viewModel.previousDay() },
-            onNextClick = { viewModel.nextDay() }
+        // 1. Editorial Date Navigation Header
+        SleepEditorialNavigationHeader(
+            selectedDate = selectedDate,
+            today = today,
+            isToday = isSelectedDayToday,
+            onPreviousDay = { viewModel.previousDay() },
+            onNextDay = { viewModel.nextDay() },
+            onResetToToday = { viewModel.resetToToday() }
+        )
+
+        // 2. Sleep Hero Card (or Calm Empty State)
+        if (activeSession != null) {
+            val qualityScore = activeSession.qualityScore
+            val qualityRating = when {
+                qualityScore >= 85 -> "Optimal"
+                qualityScore >= 75 -> "Good"
+                qualityScore >= 60 -> "Fair"
+                else -> "Low"
+            }
+
+            Surface(
+                shape = SleepCardShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val progressFraction = (durationMinutes.toFloat() / goalMinutes.toFloat()).coerceIn(0f, 1f)
+                val animatedProgress by animateFloatAsState(
+                    targetValue = progressFraction,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessLow
+                    ),
+                    label = "sleepGoalRing"
+                )
+                val ringStroke = with(density) { Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round) }
+                val trackStroke = with(density) { Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round) }
+                val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 22.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Time asleep",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.2.sp
+                                ),
+                                color = onPrimaryContainer.copy(alpha = 0.78f)
+                            )
+
+                            Surface(
+                                shape = CircleShape,
+                                color = if (qualityScore >= 85) {
+                                    MaterialTheme.colorScheme.tertiary
+                                } else {
+                                    onPrimaryContainer.copy(alpha = 0.14f)
+                                },
+                                contentColor = if (qualityScore >= 85) {
+                                    MaterialTheme.colorScheme.onTertiary
+                                } else {
+                                    onPrimaryContainer
+                                }
+                            ) {
+                                Text(
+                                    text = "$qualityRating · $qualityScore",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        val heroEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                        val heroSpatial = spring<IntOffset>(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMedium
+                        )
+                        AnimatedContent(
+                            targetState = SleepViewModel.formatDuration(durationMinutes),
+                            transitionSpec = {
+                                (fadeIn(heroEffects) + slideInVertically(heroSpatial) { it / 3 }) togetherWith
+                                    (fadeOut(heroEffects) + slideOutVertically(heroSpatial) { -it / 3 }) using
+                                    SizeTransform(clip = false)
+                            },
+                            label = "sleepHeroDuration"
+                        ) { duration ->
+                            Text(
+                                text = duration,
+                                style = MaterialTheme.typography.displayLargeEmphasized.copy(
+                                    fontFamily = LocalAppFonts.current.topBarTitle,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 48.sp,
+                                    lineHeight = 52.sp,
+                                    letterSpacing = (-1.4).sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = onPrimaryContainer
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        val diffMinutes = durationMinutes - goalMinutes
+                        val deltaSubtitle = when {
+                            diffMinutes >= 15 -> "+${SleepViewModel.formatDuration(diffMinutes)} over ${SleepViewModel.formatDuration(goalMinutes.toLong())} goal"
+                            diffMinutes <= -15 -> "${SleepViewModel.formatDuration(abs(diffMinutes))} under ${SleepViewModel.formatDuration(goalMinutes.toLong())} goal"
+                            else -> "Right on your ${SleepViewModel.formatDuration(goalMinutes.toLong())} goal"
+                        }
+                        Text(
+                            text = deltaSubtitle,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = onPrimaryContainer.copy(alpha = 0.8f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Box(
+                        modifier = Modifier.size(80.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularWavyProgressIndicator(
+                            progress = { animatedProgress },
+                            modifier = Modifier.size(76.dp),
+                            color = onPrimaryContainer,
+                            trackColor = onPrimaryContainer.copy(alpha = 0.16f),
+                            stroke = ringStroke,
+                            trackStroke = trackStroke,
+                            amplitude = { p -> if (p > 0.02f) 0.7f else 0f },
+                            wavelength = 24.dp
+                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "$goalPercentage%",
+                                style = MaterialTheme.typography.titleMediumEmphasized.copy(
+                                    fontFamily = LocalAppFonts.current.topBarTitle,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 19.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = onPrimaryContainer
+                            )
+                            Text(
+                                text = "goal",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = onPrimaryContainer.copy(alpha = 0.72f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Schedule Accent Card — Full Tertiary Container (Bedtime & Wake Up)
+            val startMs = state.displayedStartTimeEpochMs ?: activeSession.startTimeEpochMs
+            val endMs = state.displayedEndTimeEpochMs ?: activeSession.endTimeEpochMs
+            val bedtimeText = remember(startMs, zone) {
+                Instant.ofEpochMilli(startMs).atZone(zone).format(timeFormatter)
+            }
+            val wakeUpText = remember(endMs, zone) {
+                Instant.ofEpochMilli(endMs).atZone(zone).format(timeFormatter)
+            }
+
+            Surface(
+                shape = SleepCardShape,
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                val onTertiary = MaterialTheme.colorScheme.onTertiaryContainer
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "Sleep schedule",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.5.sp
+                        ),
+                        color = onTertiary
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = bedtimeText,
+                                style = MaterialTheme.typography.headlineSmallEmphasized.copy(
+                                    fontFamily = LocalAppFonts.current.topBarTitle,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp,
+                                    letterSpacing = (-0.4).sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = onTertiary
+                            )
+                            Text(
+                                text = stringResource(R.string.sleep_bedtime),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = onTertiary.copy(alpha = 0.76f)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 16.dp)
+                                .width(1.dp)
+                                .fillMaxHeight(0.75f)
+                                .background(onTertiary.copy(alpha = 0.2f))
+                        )
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = wakeUpText,
+                                style = MaterialTheme.typography.headlineSmallEmphasized.copy(
+                                    fontFamily = LocalAppFonts.current.topBarTitle,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp,
+                                    letterSpacing = (-0.4).sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = onTertiary
+                            )
+                            Text(
+                                text = stringResource(R.string.sleep_wake_up),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = onTertiary.copy(alpha = 0.76f)
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            // Clean Calm Empty State Card
+            Surface(
+                shape = SleepCardShape,
+                color = CustomColors.cardContainerColor,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(MaterialShapes.Cookie7Sided.toShape())
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_moon),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    Text(
+                        text = if (isSelectedDayToday) "No sleep recorded for last night" else "No sleep recorded for this day",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 16.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Sleep sessions sync automatically from Sleep Monitoring or Health Connect.",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.5.sp,
+                            lineHeight = 18.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+
+        // 4. Last 7 Nights Sleep Rhythm Card (Interactive Capsule Chart + Goal Line + Summary Row)
+        if (state.recentNights.isNotEmpty()) {
+            Surface(
+                shape = SleepCardShape,
+                color = CustomColors.cardContainerColor,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                SleepSevenNightChartCardContent(
+                    nights = state.recentNights,
+                    selectedDate = selectedDate,
+                    today = today,
+                    goalMinutes = goalMinutes,
+                    onSelectNight = { date ->
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        viewModel.selectDate(date)
+                    }
+                )
+            }
+        }
+
+        Spacer(
+            modifier = Modifier
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .height(96.dp)
+        )
+    }
+}
+
+@Composable
+private fun SleepEditorialNavigationHeader(
+    selectedDate: LocalDate,
+    today: LocalDate,
+    isToday: Boolean,
+    onPreviousDay: () -> Unit,
+    onNextDay: () -> Unit,
+    onResetToToday: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val navOffsetSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+    val navScaleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val navEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
         ) {
-            val navOffsetSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
-            val navScaleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-            val navEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             AnimatedContent(
                 targetState = selectedDate,
                 transitionSpec = {
@@ -125,309 +521,436 @@ fun SleepScreen(
                         effectsSpec = navEffectsSpec
                     )
                 },
-                label = "sleepDateTransition"
+                label = "sleepEditorialHeader"
             ) { date ->
-                val isToday = date == LocalDate.now(zone)
-                val animatedDayOfWeek = if (isToday) {
-                    "TODAY"
-                } else {
-                    date.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).uppercase()
+                val isDateToday = date == today
+                val isYesterday = date == today.minusDays(1)
+                val primaryLabel = when {
+                    isDateToday -> "Last night"
+                    isYesterday -> "Yesterday"
+                    date.year == today.year -> date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
+                    else -> date.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault()))
                 }
-                val animatedFormattedDate = date.format(DateTimeFormatter.ofPattern("MM / dd", Locale.getDefault()))
+                val secondaryLabel = when {
+                    isDateToday || isYesterday -> date.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
+                    else -> null
+                }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = animatedDayOfWeek,
-                        style = MaterialTheme.typography.labelMedium.copy(
+                        text = primaryLabel,
+                        style = MaterialTheme.typography.headlineSmallEmphasized.copy(
+                            fontFamily = LocalAppFonts.current.topBarTitle,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            letterSpacing = 0.5.sp
+                            fontSize = 22.sp,
+                            letterSpacing = (-0.4).sp
                         ),
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-
-                    Text(
-                        text = "•",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                    )
-
-                    Text(
-                        text = animatedFormattedDate,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            letterSpacing = 0.3.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    if (secondaryLabel != null) {
+                        Text(
+                            text = secondaryLabel,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
-            Icon(
-                painter = painterResource(R.drawable.ic_calendar),
-                contentDescription = "Calendar",
-                modifier = Modifier.size(15.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
+            AnimatedVisibility(
+                visible = !isToday,
+                enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+            ) {
+                Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onResetToToday()
+                    },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ) {
+                    Text(
+                        text = "Today",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.5.sp
+                        ),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.5.dp)
+                    )
+                }
+            }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.width(8.dp))
 
-        val sleepCardShapes = if (showStepCounter) ListItemDefaults.segmentedShapes(index = 0, count = 2) else null
-        val stepCardShapes = if (showStepCounter) ListItemDefaults.segmentedShapes(index = 1, count = 2) else null
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(if (showStepCounter) 2.dp else 12.dp)
+        ButtonGroup(
+            overflowIndicator = { menuState ->
+                ButtonGroupDefaults.OverflowIndicator(menuState = menuState)
+            },
+            modifier = Modifier.wrapContentWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
         ) {
-            // Hero Sleep Card
-            Surface(
-                shape = sleepCardShapes?.shape ?: cardShape,
-                color = CustomColors.cardContainerColor,
-                border = CustomColors.cardBorder,
-                tonalElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    val activeSession = state.displayedSession
-                    val isDaySelected = state.selectedDate != null
-                    val heroTitle = when {
-                        state.selectedDayLabel != null -> "${state.selectedDayLabel} Sleep"
-                        else -> "Last Night's Sleep"
-                    }
-
-                    AnalyzeCardHeader(
-                        icon = R.drawable.ic_moon,
-                        title = heroTitle,
-                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        iconBg = MaterialTheme.colorScheme.primaryContainer,
-                        trailingContent = {
-                            if (activeSession != null) {
-                                val qualityRating = when {
-                                    activeSession.qualityScore >= 85 -> "Optimal"
-                                    activeSession.qualityScore >= 75 -> "Good"
-                                    activeSession.qualityScore >= 60 -> "Fair"
-                                    else -> "Low"
-                                }
-
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        width = 1.dp,
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                                    )
-                                ) {
-                                    Text(
-                                        text = "$qualityRating • ${activeSession.qualityScore}",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.5.sp,
-                                            letterSpacing = (-0.2).sp
-                                        ),
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-                    )
-
-                    val sleepEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-                    val sleepSpatial = spring<IntOffset>(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    )
-                    AnimatedContent(
-                        targetState = Triple(selectedDate, activeSession, state.displayedDurationMinutes),
-                        contentKey = { it.first },
-                        transitionSpec = {
-                            val dir = if (targetState.first > initialState.first) 1 else -1
-                            (fadeIn(sleepEffects) + slideInHorizontally(sleepSpatial) { dir * (it / 8) }) togetherWith
-                                (fadeOut(sleepEffects) + slideOutHorizontally(sleepSpatial) { -dir * (it / 8) })
+            customItem(
+                buttonGroupContent = {
+                    FilledTonalToggleButton(
+                        checked = false,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onPreviousDay()
                         },
-                        label = "sleepCardTransition"
-                    ) { (_, animatedSession, durationMinutes) ->
-                        if (animatedSession != null) {
-                            val startMs = animatedSession.startTimeEpochMs
-                            val endMs = animatedSession.endTimeEpochMs
-
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = SleepViewModel.formatDuration(durationMinutes),
-                                        style = MaterialTheme.typography.displaySmallEmphasized.copy(
-                                            fontFamily = com.zenzeros.kimon.ui.theme.LocalAppFonts.current.topBarTitle,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 40.sp,
-                                            letterSpacing = (-0.8).sp,
-                                            fontFeatureSettings = "tnum"
-                                        ),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                    )
-
-                                    val goalPercentage = ((durationMinutes.toFloat() / state.sleepGoalMinutes.toFloat()) * 100).toInt()
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "Time Asleep",
-                                            style = MaterialTheme.typography.bodySmall.copy(
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Medium
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-
-                                        Text(
-                                            text = "•",
-                                            style = MaterialTheme.typography.bodySmall.copy(
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.sp
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                        )
-
-                                        Text(
-                                            text = "$goalPercentage% of ${SleepViewModel.formatDuration(state.sleepGoalMinutes.toLong())} goal",
-                                            style = MaterialTheme.typography.bodySmall.copy(
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = if (goalPercentage >= 90) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.height(2.dp))
-
-                                    // Expressive Wavy Progress Bar
-                                    val progressFraction = (durationMinutes.toFloat() / state.sleepGoalMinutes.toFloat()).coerceIn(0f, 1f)
-                                    val animatedProgress by animateFloatAsState(
-                                        targetValue = progressFraction,
-                                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
-                                        label = "sleepGoalWavyProgress"
-                                    )
-
-                                    LinearWavyProgressIndicator(
-                                        progress = { animatedProgress },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        color = MaterialTheme.colorScheme.primary,
-                                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
-                                    )
-                                }
-
-                                // Schedule Breakdown (Bedtime -> Wake Up)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(IntrinsicSize.Max),
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    MetricTileCard(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
-                                        shape = horizontalSegmentedShape(index = 0, count = 2),
-                                        icon = R.drawable.ic_moon,
-                                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
-                                        valueColor = MaterialTheme.colorScheme.onSurface,
-                                        label = stringResource(R.string.sleep_bedtime),
-                                        value = Instant.ofEpochMilli(startMs).atZone(zone).format(timeFormatter)
-                                    )
-
-                                    MetricTileCard(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
-                                        shape = horizontalSegmentedShape(index = 1, count = 2),
-                                        icon = R.drawable.ic_sunrise,
-                                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        iconBg = MaterialTheme.colorScheme.tertiaryContainer,
-                                        valueColor = MaterialTheme.colorScheme.onSurface,
-                                        label = stringResource(R.string.sleep_wake_up),
-                                        value = Instant.ofEpochMilli(endMs).atZone(zone).format(timeFormatter)
-                                    )
-                                }
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 18.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(MaterialShapes.Cookie7Sided.toShape())
-                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_moon),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                Text(
-                                    text = if (isDaySelected) "No sleep recorded for this day" else "No sleep recorded for last night",
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                                Text(
-                                    text = if (isDaySelected) "Tap another day or the active day pill to reset" else "Use the arrows above to view past sleep",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                            }
-                        }
+                        shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                        colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
+                            containerColor = CustomColors.cardContainerColor,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(width = 40.dp, height = 36.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_chevron_left),
+                            contentDescription = stringResource(R.string.action_previous_day),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
-                }
-            }
+                },
+                menuContent = {}
+            )
 
-            if (showStepCounter && stepCardShapes != null) {
-                StepCard(
-                    shape = stepCardShapes.shape,
-                    selectedDateString = selectedDateString
-                )
-            }
-
-            Spacer(
-                modifier = Modifier
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .height(96.dp)
+            customItem(
+                buttonGroupContent = {
+                    FilledTonalToggleButton(
+                        checked = false,
+                        enabled = !isToday,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onNextDay()
+                        },
+                        shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                        colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
+                            containerColor = CustomColors.cardContainerColor,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            disabledContainerColor = CustomColors.cardContainerColor.copy(alpha = 0.5f),
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        ),
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.size(width = 40.dp, height = 36.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_chevron_right),
+                            contentDescription = stringResource(R.string.action_next_day),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                },
+                menuContent = {}
             )
         }
     }
 }
 
+@Composable
+private fun SleepSevenNightChartCardContent(
+    nights: List<SleepNightPoint>,
+    selectedDate: LocalDate,
+    today: LocalDate,
+    goalMinutes: Int,
+    onSelectNight: (LocalDate) -> Unit
+) {
+    val recordedNights = remember(nights) { nights.filter { it.durationMinutes > 0 } }
+    val avgMinutes = remember(recordedNights) {
+        if (recordedNights.isNotEmpty()) recordedNights.sumOf { it.durationMinutes } / recordedNights.size else 0L
+    }
+    val bestNight = remember(nights) {
+        nights.maxByOrNull { it.durationMinutes }?.takeIf { it.durationMinutes > 0 }
+    }
+    val goalHitCount = remember(nights, goalMinutes) {
+        val threshold = (goalMinutes * 0.9f).toLong()
+        nights.count { it.durationMinutes >= threshold }
+    }
+
+    val rawMaxMinutes = maxOf(nights.maxOfOrNull { it.durationMinutes.toInt() } ?: 0, goalMinutes)
+    val maxScaleHours = ((rawMaxMinutes + 119) / 120).coerceAtLeast(4) * 2
+    val maxScaleMinutes = maxScaleHours * 60
+    val halfScaleHours = maxScaleHours / 2
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
+    val stubColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
+
+    val animatedFractions = List(nights.size) { i ->
+        val mins = nights[i].durationMinutes
+        val target = if (mins > 0) (mins.toFloat() / maxScaleMinutes.toFloat()).coerceIn(0f, 1f) else 0f
+        animateFloatAsState(
+            targetValue = target,
+            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+            label = "sleepBar$i"
+        ).value
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Last 7 nights",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.5.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            if (avgMinutes > 0L) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                ) {
+                    Text(
+                        text = "Avg ${SleepViewModel.formatDuration(avgMinutes)}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 10.5.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+        }
+
+        // 7-Night Capsule Bar Chart
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(
+                modifier = Modifier
+                    .height(140.dp)
+                    .width(28.dp)
+                    .padding(end = 6.dp, top = 2.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                listOf("${maxScaleHours}h", "${halfScaleHours}h", "0").forEach { label ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .pointerInput(nights) {
+                            detectTapGestures { offset ->
+                                if (nights.isNotEmpty()) {
+                                    val slotWidth = size.width / nights.size.toFloat()
+                                    val idx = (offset.x / slotWidth).toInt().coerceIn(0, nights.lastIndex)
+                                    onSelectNight(nights[idx].date)
+                                }
+                            }
+                        }
+                ) {
+                    val chartWidth = size.width
+                    val chartHeight = size.height
+                    val topPadding = 8.dp.toPx()
+                    val bottomPadding = 10.dp.toPx()
+                    val usableHeight = chartHeight - topPadding - bottomPadding
+                    val yTop = topPadding
+                    val yMid = topPadding + usableHeight / 2f
+                    val yBottom = chartHeight - bottomPadding
+
+                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 8f), 0f)
+                    drawLine(gridColor, Offset(0f, yTop), Offset(chartWidth, yTop), 1.dp.toPx(), pathEffect = dashEffect)
+                    drawLine(gridColor, Offset(0f, yMid), Offset(chartWidth, yMid), 1.dp.toPx(), pathEffect = dashEffect)
+                    drawLine(gridColor.copy(alpha = 0.45f), Offset(0f, yBottom), Offset(chartWidth, yBottom), 1.dp.toPx())
+
+                    val slotWidth = chartWidth / nights.size.coerceAtLeast(1)
+                    val barWidth = (slotWidth * 0.52f).coerceIn(14.dp.toPx(), 24.dp.toPx())
+                    val barRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                    val stubHeight = 5.dp.toPx()
+
+                    nights.forEachIndexed { idx, point ->
+                        val centerX = (idx + 0.5f) * slotWidth
+                        val leftX = centerX - barWidth / 2f
+                        val isSelected = point.date == selectedDate
+                        val hitGoal = point.durationMinutes >= (goalMinutes * 0.9f).toLong()
+
+                        if (isSelected) {
+                            drawRoundRect(
+                                color = primaryContainerColor.copy(alpha = 0.42f),
+                                topLeft = Offset(idx * slotWidth + 3.dp.toPx(), yTop - 4.dp.toPx()),
+                                size = Size((slotWidth - 6.dp.toPx()).coerceAtLeast(4f), usableHeight + 8.dp.toPx()),
+                                cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx())
+                            )
+                        }
+
+                        val fraction = animatedFractions[idx]
+                        if (fraction > 0.002f) {
+                            val barHeight = (fraction * usableHeight).coerceAtLeast(barWidth * 0.65f)
+                            val barTop = yBottom - barHeight
+                            val barColor = if (hitGoal) tertiaryColor else primaryColor
+                            drawRoundRect(
+                                color = barColor,
+                                topLeft = Offset(leftX, barTop),
+                                size = Size(barWidth, barHeight),
+                                cornerRadius = barRadius
+                            )
+                        } else {
+                            drawRoundRect(
+                                color = stubColor,
+                                topLeft = Offset(leftX, yBottom - stubHeight),
+                                size = Size(barWidth, stubHeight),
+                                cornerRadius = barRadius
+                            )
+                        }
+                    }
+
+                    // Dashed Sleep Goal Guide Line
+                    val goalFraction = (goalMinutes.toFloat() / maxScaleMinutes.toFloat()).coerceIn(0f, 1f)
+                    val yGoal = yBottom - (goalFraction * usableHeight)
+                    drawLine(
+                        color = tertiaryColor.copy(alpha = 0.65f),
+                        start = Offset(0f, yGoal),
+                        end = Offset(chartWidth, yGoal),
+                        strokeWidth = 1.5.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    nights.forEach { point ->
+                        val isToday = point.date == today
+                        val isSelected = point.date == selectedDate
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onSelectNight(point.date) }
+                                .padding(vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = point.dayShortLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 11.sp
+                                ),
+                                color = when {
+                                    isSelected -> primaryColor
+                                    isToday -> MaterialTheme.colorScheme.onSurface
+                                    point.durationMinutes > 0 -> MaterialTheme.colorScheme.onSurface
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                },
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isSelected) primaryColor else Color.Transparent)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Soft Borderless 3-Tile Summary Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SleepSoftStatTile(
+                value = if (avgMinutes > 0L) SleepViewModel.formatDuration(avgMinutes) else "—",
+                label = "7d avg",
+                modifier = Modifier.weight(1f)
+            )
+            SleepSoftStatTile(
+                value = bestNight?.let { SleepViewModel.formatDuration(it.durationMinutes) } ?: "—",
+                label = "Best night",
+                valueColor = if (bestNight != null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            SleepSoftStatTile(
+                value = "$goalHitCount/7",
+                label = "Goal hit",
+                valueColor = if (goalHitCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SleepSoftStatTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    Surface(
+        shape = SleepSoftTileShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMediumEmphasized.copy(
+                    fontFamily = LocalAppFonts.current.topBarTitle,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = valueColor,
+                maxLines = 1
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}

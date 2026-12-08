@@ -21,6 +21,9 @@ interface StepRecordDao {
     @Query("SELECT steps FROM step_records WHERE dateString = :dateString LIMIT 1")
     fun observeStepsForDate(dateString: String): Flow<Int?>
 
+    @Query("SELECT * FROM step_records WHERE dateString >= :startDateString ORDER BY dateString ASC")
+    fun observeRecordsSince(startDateString: String): Flow<List<StepRecordEntity>>
+
     @Query("SELECT steps FROM step_records WHERE dateString = :dateString LIMIT 1")
     suspend fun getStepsForDate(dateString: String): Int?
 

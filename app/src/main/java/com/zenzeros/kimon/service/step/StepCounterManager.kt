@@ -207,6 +207,10 @@ class StepCounterManager(
         }
     }
 
+    fun observeRecordsSince(startDateString: String): Flow<List<StepRecordEntity>> {
+        return stepRecordDao?.observeRecordsSince(startDateString) ?: MutableStateFlow(emptyList())
+    }
+
     private fun migrateLegacyHistoryToRoomIfNeeded() {
         val dao = stepRecordDao ?: return
         if (prefs.getBoolean(KEY_HIST_MIGRATED_TO_ROOM, false)) return
