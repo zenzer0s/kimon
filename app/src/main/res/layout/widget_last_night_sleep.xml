@@ -5,11 +5,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
-    android:padding="13dp">
+    android:padding="14dp">
 
-    <!-- ==========================================
-         1. Header: Icon + "Last Night's Sleep" + Quality Pill
-         ========================================== -->
+    <!-- 1. Header: Icon + "Last night" + Quality Pill -->
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
@@ -28,6 +26,7 @@
                 android:layout_width="16dp"
                 android:layout_height="16dp"
                 android:layout_gravity="center"
+                android:contentDescription="@null"
                 android:src="@drawable/ic_moon"
                 android:tint="@color/widget_accent_on_container" />
         </FrameLayout>
@@ -38,27 +37,25 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:text="Last Night\'s Sleep"
+            android:text="@string/widget_sleep_title"
             android:textColor="@color/widget_text_primary"
-            android:textSize="13sp"
+            android:textSize="13.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_quality_badge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/widget_score_badge"
-            android:paddingHorizontal="7dp"
-            android:paddingVertical="3dp"
-            android:textColor="@color/widget_accent_primary"
+            android:background="@drawable/widget_tertiary_badge"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="4dp"
+            android:textColor="@color/widget_on_tertiary_container"
             android:textSize="10.5sp"
             android:textStyle="bold"
             tools:text="Optimal • 88" />
     </LinearLayout>
 
-    <!-- ==========================================
-         2. Main Hero: Big Duration + Goal Text + Progress Bar
-         ========================================== -->
+    <!-- 2. Main Hero: Big Duration + Goal Text + Thick Pill Progress Bar -->
     <LinearLayout
         android:id="@+id/widget_data_container"
         android:layout_width="match_parent"
@@ -74,9 +71,9 @@
             android:id="@+id/widget_duration"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:letterSpacing="-0.02"
+            android:letterSpacing="-0.03"
             android:textColor="@color/widget_accent_primary"
-            android:textSize="30sp"
+            android:textSize="32sp"
             android:textStyle="bold"
             tools:text="7h 45m" />
 
@@ -84,9 +81,9 @@
             android:id="@+id/widget_goal_text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
+            android:layout_marginTop="2dp"
             android:textColor="@color/widget_text_secondary"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
             android:textStyle="bold"
             tools:text="Time Asleep • 96% of 8h goal" />
 
@@ -94,21 +91,20 @@
             android:id="@+id/widget_progress"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="5dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="8dp"
+            android:layout_marginTop="8dp"
             android:max="100"
             android:progress="0"
             android:progressDrawable="@drawable/widget_progress_bar" />
     </LinearLayout>
 
-    <!-- ==========================================
-         3. Schedule Breakdown: Bedtime & Wake Up Tiles
-         ========================================== -->
+    <!-- 3. Schedule Breakdown: Connected Tertiary Container Tiles -->
     <LinearLayout
         android:id="@+id/widget_bottom_container"
         android:layout_width="match_parent"
-        android:layout_height="46dp"
+        android:layout_height="48dp"
         android:layout_alignParentBottom="true"
+        android:baselineAligned="false"
         android:orientation="horizontal"
         android:visibility="gone"
         tools:visibility="visible">
@@ -117,38 +113,39 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginEnd="1dp"
+            android:layout_marginEnd="2dp"
             android:layout_weight="1"
             android:background="@drawable/widget_tile_left"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="8dp">
+            android:paddingHorizontal="10dp">
 
             <ImageView
                 android:layout_width="16dp"
                 android:layout_height="16dp"
+                android:contentDescription="@null"
                 android:src="@drawable/ic_moon"
-                android:tint="@color/widget_accent_primary" />
+                android:tint="@color/widget_on_tertiary_container" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="7dp"
                 android:orientation="vertical">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Bedtime"
-                    android:textColor="@color/widget_text_secondary"
+                    android:text="@string/widget_bedtime"
+                    android:textColor="@color/widget_on_tertiary_container"
                     android:textSize="9.5sp" />
 
                 <TextView
                     android:id="@+id/widget_bedtime"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textColor="@color/widget_text_primary"
-                    android:textSize="11.5sp"
+                    android:textColor="@color/widget_on_tertiary_container"
+                    android:textSize="12sp"
                     android:textStyle="bold"
                     tools:text="11:18 PM" />
             </LinearLayout>
@@ -158,47 +155,46 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="1dp"
+            android:layout_marginStart="2dp"
             android:layout_weight="1"
             android:background="@drawable/widget_tile_right"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="8dp">
+            android:paddingHorizontal="10dp">
 
             <ImageView
                 android:layout_width="16dp"
                 android:layout_height="16dp"
+                android:contentDescription="@null"
                 android:src="@drawable/ic_sunrise"
-                android:tint="@color/widget_accent_primary" />
+                android:tint="@color/widget_on_tertiary_container" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="7dp"
                 android:orientation="vertical">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Wake Up"
-                    android:textColor="@color/widget_text_secondary"
+                    android:text="@string/widget_wake_up"
+                    android:textColor="@color/widget_on_tertiary_container"
                     android:textSize="9.5sp" />
 
                 <TextView
                     android:id="@+id/widget_wake_up"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textColor="@color/widget_text_primary"
-                    android:textSize="11.5sp"
+                    android:textColor="@color/widget_on_tertiary_container"
+                    android:textSize="12sp"
                     android:textStyle="bold"
                     tools:text="07:03 AM" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
-    <!-- ==========================================
-         4. Empty State (Active when no sleep data)
-         ========================================== -->
+    <!-- 4. Empty State -->
     <LinearLayout
         android:id="@+id/widget_empty_container"
         android:layout_width="match_parent"
@@ -211,7 +207,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="No sleep recorded yet"
+            android:text="@string/widget_sleep_empty_title"
             android:textColor="@color/widget_text_primary"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -220,7 +216,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Sleep tracking active tonight"
+            android:text="@string/widget_sleep_empty_desc"
             android:textColor="@color/widget_text_secondary"
             android:textSize="11.5sp" />
     </LinearLayout>

@@ -5,11 +5,9 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
-    android:padding="10dp">
+    android:padding="12dp">
 
-    <!-- ==========================================
-         1. Header: Icon + "Heat Map" + Streak Pill
-         ========================================== -->
+    <!-- 1. Header: Icon + "Focus Heatmap" + Today & Streak Pills -->
     <LinearLayout
         android:id="@+id/widget_header"
         android:layout_width="match_parent"
@@ -19,8 +17,8 @@
         android:orientation="horizontal">
 
         <FrameLayout
-            android:layout_width="26dp"
-            android:layout_height="26dp"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
             android:background="@drawable/widget_icon_badge">
 
             <ImageView
@@ -28,6 +26,7 @@
                 android:layout_width="15dp"
                 android:layout_height="15dp"
                 android:layout_gravity="center"
+                android:contentDescription="@null"
                 android:src="@drawable/ic_streak"
                 android:tint="@color/widget_accent_on_container" />
         </FrameLayout>
@@ -38,9 +37,9 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:layout_weight="1"
-            android:text="Heat Map"
+            android:text="@string/widget_heatmap_title"
             android:textColor="@color/widget_text_primary"
-            android:textSize="13sp"
+            android:textSize="13.5sp"
             android:textStyle="bold" />
 
         <TextView
@@ -48,9 +47,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/widget_score_badge"
-            android:paddingHorizontal="7dp"
-            android:paddingVertical="3dp"
-            android:text="Today 0m"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="4dp"
             android:textColor="@color/widget_text_primary"
             android:textSize="10.5sp"
             android:textStyle="bold"
@@ -61,25 +59,23 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
-            android:background="@drawable/widget_score_badge"
-            android:paddingHorizontal="7dp"
-            android:paddingVertical="3dp"
-            android:text="0d Streak"
-            android:textColor="@color/widget_accent_primary"
+            android:background="@drawable/widget_tertiary_badge"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="4dp"
+            android:textColor="@color/widget_on_tertiary_container"
             android:textSize="10.5sp"
             android:textStyle="bold"
             tools:text="5d Streak" />
     </LinearLayout>
 
-    <!-- ==========================================
-         2. Center: 2-Month YearTab Exact Heatmap Canvas
-         ========================================== -->
+    <!-- 2. Center: Continuous Material You Heatmap Canvas -->
     <ImageView
         android:id="@+id/widget_heatmap_image"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_below="@id/widget_header"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="6dp"
+        android:contentDescription="@null"
         android:scaleType="fitCenter" />
 
 </RelativeLayout>

@@ -4,6 +4,7 @@ package com.zenzeros.kimon.ui.pomodoro
 
 import android.graphics.Paint as AndroidPaint
 import android.graphics.Typeface
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -28,24 +29,59 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
-import java.util.Locale
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 
 @Composable
 fun FlipCardPomodoroClock(
     remainingSeconds: Int,
     modifier: Modifier = Modifier,
-    spacing: Dp = 20.dp
+    isBreakMode: Boolean = false,
+    spacing: Dp = 16.dp
 ) {
     val minutes = remainingSeconds / 60
     val seconds = remainingSeconds % 60
+
+    val colorSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
+    val minutesCardBg by animateColorAsState(
+        targetValue = if (isBreakMode) {
+            MaterialTheme.colorScheme.tertiaryContainer
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        },
+        animationSpec = colorSpec,
+        label = "flipMinutesBg"
+    )
+    val minutesTextColor by animateColorAsState(
+        targetValue = if (isBreakMode) {
+            MaterialTheme.colorScheme.onTertiaryContainer
+        } else {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        },
+        animationSpec = colorSpec,
+        label = "flipMinutesText"
+    )
+    val secondsCardBg = MaterialTheme.colorScheme.surfaceContainerHigh
+    val secondsTextColor by animateColorAsState(
+        targetValue = if (isBreakMode) {
+            MaterialTheme.colorScheme.tertiary
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
+        animationSpec = colorSpec,
+        label = "flipSecondsText"
+    )
+    val grooveColor = MaterialTheme.colorScheme.surfaceContainerLow
 
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
@@ -54,8 +90,6 @@ fun FlipCardPomodoroClock(
         val availableWidth = maxWidth
         val availableHeight = maxHeight
 
-        // Cards fill available horizontal space (equal margin on left & right).
-        // Vertical spacing between top card and bottom card matches the exact margin.
         val cardWidth = availableWidth
         val cardHeight = if (availableHeight > 0.dp) {
             ((availableHeight - spacing) / 2f).coerceAtMost(cardWidth * 0.92f)
@@ -68,18 +102,24 @@ fun FlipCardPomodoroClock(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(spacing, Alignment.CenterVertically)
         ) {
-            // Minutes Vertical Card (Top)
+            // Minutes Hero Card (Top — primaryContainer -> tertiaryContainer on Break)
             FlipCardTile(
                 targetValue = minutes,
                 width = cardWidth,
-                height = cardHeight
+                height = cardHeight,
+                cardBg = minutesCardBg,
+                cardTextColor = minutesTextColor,
+                grooveColor = grooveColor
             )
 
-            // Seconds Vertical Card (Bottom)
+            // Seconds Card (Bottom — surfaceContainerHigh with primary -> tertiary digits)
             FlipCardTile(
                 targetValue = seconds,
                 width = cardWidth,
-                height = cardHeight
+                height = cardHeight,
+                cardBg = secondsCardBg,
+                cardTextColor = secondsTextColor,
+                grooveColor = grooveColor
             )
         }
     }
@@ -90,6 +130,9 @@ private fun FlipCardTile(
     targetValue: Int,
     width: Dp,
     height: Dp,
+    cardBg: Color,
+    cardTextColor: Color,
+    grooveColor: Color,
     modifier: Modifier = Modifier
 ) {
     var previousValue by remember { mutableIntStateOf(targetValue) }
@@ -102,14 +145,12 @@ private fun FlipCardTile(
             val isSingleTick = delta == 1 || (previousValue == 0 && targetValue == 59)
             displayTargetValue = targetValue
             if (!isSingleTick) {
-                // Instant snap for resets and large adjustments
                 flipAnimation.snapTo(1f)
             } else {
-                // Smooth flip for active tick (including 00 -> 59 minute rollover)
                 flipAnimation.snapTo(0f)
                 flipAnimation.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
                 )
             }
             previousValue = targetValue
@@ -118,10 +159,6 @@ private fun FlipCardTile(
 
     val progress = flipAnimation.value
     val isFirstHalf = progress <= 0.5f
-
-    val cardBg = MaterialTheme.colorScheme.surfaceContainerHigh
-    val cardTextColor = MaterialTheme.colorScheme.onSurface
-    val grooveColor = MaterialTheme.colorScheme.background
 
     val textPaint = remember {
         AndroidPaint().apply {
@@ -134,8 +171,7 @@ private fun FlipCardTile(
     val clipPath = remember { Path() }
 
     Box(
-        modifier = modifier
-            .size(width = width, height = height),
+        modifier = modifier.size(width = width, height = height),
         contentAlignment = Alignment.Center
     ) {
         // 1. Static Background Card
@@ -143,10 +179,9 @@ private fun FlipCardTile(
             val w = size.width
             val h = size.height
             val halfH = h / 2f
-            val corner = 20.dp.toPx()
+            val corner = 28.dp.toPx()
             val grooveH = 3.dp.toPx()
 
-            // Top Half (New Target Value)
             drawCardHalf(
                 text = String.format(Locale.US, "%02d", displayTargetValue),
                 isTop = true,
@@ -162,7 +197,6 @@ private fun FlipCardTile(
                 clipPath = clipPath
             )
 
-            // Bottom Half (Old Previous Value)
             drawCardHalf(
                 text = String.format(Locale.US, "%02d", previousValue),
                 isTop = false,
@@ -181,9 +215,8 @@ private fun FlipCardTile(
 
         // 2. Animated 3D Flap
         if (isFirstHalf) {
-            // Phase 1: Top flap (showing Old value) flips DOWN from 0° to -90° (Pivot at bottom edge)
             val rotationAngle = -progress * 180f
-            val shadowAlpha = (progress * 2f).coerceIn(0f, 0.65f)
+            val shadowAlpha = (progress * 1.4f).coerceIn(0f, 0.45f)
 
             Canvas(
                 modifier = Modifier
@@ -191,13 +224,13 @@ private fun FlipCardTile(
                     .graphicsLayer {
                         rotationX = rotationAngle
                         cameraDistance = 18f * density
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
                     }
             ) {
                 val w = size.width
                 val h = size.height
                 val halfH = h / 2f
-                val corner = 20.dp.toPx()
+                val corner = 28.dp.toPx()
                 val grooveH = 3.dp.toPx()
 
                 drawCardHalf(
@@ -216,9 +249,8 @@ private fun FlipCardTile(
                 )
             }
         } else {
-            // Phase 2: Bottom flap (showing New value) flips DOWN from +90° to 0° (Pivot at top edge)
             val rotationAngle = (1f - progress) * 180f
-            val shadowAlpha = ((1f - progress) * 2f).coerceIn(0f, 0.65f)
+            val shadowAlpha = ((1f - progress) * 1.4f).coerceIn(0f, 0.45f)
 
             Canvas(
                 modifier = Modifier
@@ -226,13 +258,13 @@ private fun FlipCardTile(
                     .graphicsLayer {
                         rotationX = rotationAngle
                         cameraDistance = 18f * density
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f)
+                        transformOrigin = TransformOrigin(0.5f, 0.5f)
                     }
             ) {
                 val w = size.width
                 val h = size.height
                 val halfH = h / 2f
-                val corner = 20.dp.toPx()
+                val corner = 28.dp.toPx()
                 val grooveH = 3.dp.toPx()
 
                 drawCardHalf(
@@ -252,7 +284,7 @@ private fun FlipCardTile(
             }
         }
 
-        // 3. Center Split Groove Divider Line
+        // 3. Center Split Groove + Subtle Hinge Notches
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -265,14 +297,27 @@ private fun FlipCardTile(
                 end = Offset(w, halfH),
                 strokeWidth = grooveH
             )
+
+            val notchW = 6.dp.toPx()
+            val notchH = 14.dp.toPx()
+            val notchRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+            drawRoundRect(
+                color = grooveColor,
+                topLeft = Offset(0f, halfH - notchH / 2f),
+                size = Size(notchW, notchH),
+                cornerRadius = notchRadius
+            )
+            drawRoundRect(
+                color = grooveColor,
+                topLeft = Offset(w - notchW, halfH - notchH / 2f),
+                size = Size(notchW, notchH),
+                cornerRadius = notchRadius
+            )
         }
     }
 }
 
-/**
- * Helper to draw a single top or bottom half of the flip card.
- */
-private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardHalf(
+private fun DrawScope.drawCardHalf(
     text: String,
     isTop: Boolean,
     width: Float,
@@ -310,19 +355,16 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardHalf(
     }
 
     clipPath(clipPath) {
-        // Fill card background
         drawRect(color = cardColor)
 
-        // Draw centered bold digit text across the full card
         val canvas = drawContext.canvas.nativeCanvas
         textPaint.color = textColor.toArgb()
-        textPaint.textSize = height * 0.70f
+        textPaint.textSize = height * 0.68f
 
         val fm = textPaint.fontMetrics
         val textCenterY = (height / 2f) - ((fm.descent + fm.ascent) / 2f)
         canvas.drawText(text, width / 2f, textCenterY, textPaint)
 
-        // Dynamic 3D lighting shadow
         if (shadowAlpha > 0f) {
             drawRect(color = Color.Black.copy(alpha = shadowAlpha))
         }

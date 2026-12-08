@@ -293,4 +293,10 @@
     <string name="update_up_to_date">You\'re on the latest version (v%1$s)</string>
     <string name="update_found">Update available: v%1$s</string>
     <string name="update_check_failed">Couldn\'t check for updates</string>
+
+    <!-- Widgets -->
+    <string name="widget_bedtime">Bedtime</string>
+    <string name="widget_wake_up">Wake Up</string>
+    <string name="widget_sleep_empty_title">No sleep recorded yet</string>
+    <string name="widget_sleep_empty_desc">Sleep tracking active tonight</string>
 </resources>
