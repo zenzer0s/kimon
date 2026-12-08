@@ -78,6 +78,7 @@ interface TimerServiceController {
     fun notifyCompleted(modeLabel: String) {}
     fun cancelCompletionAlert() {}
     fun markSessionHandledByUi(sessionStartTimeMs: Long) {}
+    fun wasSessionCompletedByService(sessionStartTimeMs: Long): Boolean = false
     fun currentState(): TimerServiceState
     fun activeTargetEndTimeMs(): Long
 }
@@ -321,6 +322,10 @@ class AndroidTimerServiceController(private val context: Context) : TimerService
 
     override fun markSessionHandledByUi(sessionStartTimeMs: Long) {
         PomodoroTimerService.markSessionHandledByUi(sessionStartTimeMs)
+    }
+
+    override fun wasSessionCompletedByService(sessionStartTimeMs: Long): Boolean {
+        return PomodoroTimerService.wasSessionCompletedByService(sessionStartTimeMs)
     }
 
     override fun currentState(): TimerServiceState = PomodoroTimerService.timerState.value

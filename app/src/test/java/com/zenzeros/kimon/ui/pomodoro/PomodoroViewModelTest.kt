@@ -111,6 +111,7 @@ class PomodoroViewModelTest {
         var stopCalls = 0
         var completedNotifications = mutableListOf<String>()
         var cancelCompletionCalls = 0
+        var serviceCompletedStartMs: Long = 0L
         override fun start(remainingSeconds: Int, totalSeconds: Int, modeLabel: String, modeName: String) {
             startCalls++
         }
@@ -118,6 +119,8 @@ class PomodoroViewModelTest {
         override fun stop() { stopCalls++ }
         override fun notifyCompleted(modeLabel: String) { completedNotifications.add(modeLabel) }
         override fun cancelCompletionAlert() { cancelCompletionCalls++ }
+        override fun wasSessionCompletedByService(sessionStartTimeMs: Long): Boolean =
+            sessionStartTimeMs > 0L && serviceCompletedStartMs == sessionStartTimeMs
         override fun currentState(): TimerServiceState = serviceState
         override fun activeTargetEndTimeMs(): Long = endTimeMs
     }
@@ -361,5 +364,45 @@ class PomodoroViewModelTest {
 
         vm.stopTimer()
         advanceUntilIdle()
+    }
+
+    @Test
+    fun `backgrounded UI skips 1s loop and does not double-record if service completed session`() = runTest {
+        var nowMs = 1_000_000L
+        val sessionDao = FakeSessionDao()
+        val alarm = FakeAlarmController()
+        val service = FakeTimerServiceController()
+        val vm = PomodoroViewModel(
+            sessionRepository = SessionRepository(sessionDao),
+            tagRepository = TagRepository(FakeTagDao()),
+            settingsProvider = FakeSettingsProvider(workMin = 1, shortBreakMin = 5),
+            alarmController = alarm,
+            dndController = FakeDndController(),
+            timerServiceController = service,
+            clock = { nowMs }
+        )
+        runCurrent()
+
+        vm.startTimer()
+        runCurrent()
+        assertEquals(60, vm.uiState.value.remainingSeconds)
+
+        // App goes to background: 1-second loop is paused
+        vm.onUiBackgrounded()
+        nowMs += 30_000L
+        advanceTimeBy(30_000L)
+        runCurrent()
+        assertEquals(60, vm.uiState.value.remainingSeconds)
+
+        // Service completes session in background before user reopens app
+        service.serviceCompletedStartMs = 1_000_000L
+        nowMs += 40_000L
+        vm.onUiForegrounded()
+        runCurrent()
+
+        assertEquals(0, sessionDao.inserted.size)
+        assertEquals(0, alarm.playCalls)
+        assertEquals(PomodoroMode.SHORT_BREAK, vm.uiState.value.currentMode)
+        assertEquals(TimerStatus.IDLE, vm.uiState.value.timerStatus)
     }
 }

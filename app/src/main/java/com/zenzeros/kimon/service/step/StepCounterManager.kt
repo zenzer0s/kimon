@@ -118,6 +118,7 @@ class StepCounterManager(
             todayStepsCount = 0
         }
 
+        val previousTodaySteps = if (isNewDay) -1 else todayStepsCount
         if (lastRaw != -1L && !isNewDay) {
             val delta = if (rawSteps >= lastRaw) {
                 rawSteps - lastRaw
@@ -138,7 +139,9 @@ class StepCounterManager(
             .apply()
 
         _todaySteps.value = todayStepsCount
-        persistTodayStepsToRoom(today, todayStepsCount)
+        if (todayStepsCount != previousTodaySteps) {
+            persistTodayStepsToRoom(today, todayStepsCount)
+        }
     }
 
     private fun handleStepDetectorEvent() {

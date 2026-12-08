@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zenzeros.kimon.ui.components.rememberIsPowerSaveMode
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
 import java.util.Locale
 
@@ -34,6 +35,7 @@ fun WavyRingPomodoroClock(
     isBreakMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val isPowerSaveMode = rememberIsPowerSaveMode()
     val progress = if (totalSeconds > 0) {
         (remainingSeconds.toFloat() / totalSeconds.toFloat()).coerceIn(0f, 1f)
     } else {
@@ -77,7 +79,7 @@ fun WavyRingPomodoroClock(
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
             stroke = ringStroke,
             trackStroke = trackStroke,
-            amplitude = { p -> if (isRunning && p > 0.02f) 1f else 0f },
+            amplitude = { p -> if (isRunning && !isPowerSaveMode && p > 0.02f) 1f else 0f },
             wavelength = 42.dp
         )
 

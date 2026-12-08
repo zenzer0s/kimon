@@ -26,9 +26,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import com.zenzeros.kimon.R
+import com.zenzeros.kimon.ui.components.rememberIsPowerSaveMode
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
+
+private val MAJOR_TICK_LABELS = Array(12) { idx ->
+    String.format(java.util.Locale.US, "%02d", idx * 5)
+}
 
 @Composable
 fun ConcentricPomodoroDial(
@@ -38,6 +43,8 @@ fun ConcentricPomodoroDial(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val isPowerSaveMode = rememberIsPowerSaveMode()
+    val effectiveTickAnimation = isTickAnimation || isPowerSaveMode
 
     // Load custom Google Sans Flex typography
     val baseTypeface = remember(context) {
@@ -66,13 +73,13 @@ fun ConcentricPomodoroDial(
     val secondsAngleAnimatable = remember { Animatable(targetSecondsAngle) }
     val minutesAngleAnimatable = remember { Animatable(targetMinutesAngle) }
 
-    LaunchedEffect(targetSecondsAngle, isTickAnimation) {
+    LaunchedEffect(targetSecondsAngle, effectiveTickAnimation) {
         val diff = abs(targetSecondsAngle - secondsAngleAnimatable.value)
         if (diff > 12f) {
             // Instant snap for restart, reset, or setting change
             secondsAngleAnimatable.snapTo(targetSecondsAngle)
-        } else if (isTickAnimation) {
-            // Crisp 120ms mechanical tick motion per second
+        } else if (effectiveTickAnimation) {
+            // Crisp 120ms mechanical tick motion per second (also used under Battery Saver)
             secondsAngleAnimatable.animateTo(
                 targetValue = targetSecondsAngle,
                 animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
@@ -86,10 +93,10 @@ fun ConcentricPomodoroDial(
         }
     }
 
-    LaunchedEffect(targetMinutesAngle) {
+    LaunchedEffect(targetMinutesAngle, effectiveTickAnimation) {
         val diff = abs(targetMinutesAngle - minutesAngleAnimatable.value)
-        if (diff > 0.5f) {
-            // Instant snap for restart, reset, or setting change
+        if (diff > 0.5f || effectiveTickAnimation) {
+            // Instant snap for restart, reset, setting change, or Battery Saver
             minutesAngleAnimatable.snapTo(targetMinutesAngle)
         } else {
             minutesAngleAnimatable.animateTo(
@@ -98,9 +105,6 @@ fun ConcentricPomodoroDial(
             )
         }
     }
-
-    val animatedSecondsAngle = secondsAngleAnimatable.value
-    val animatedMinutesAngle = minutesAngleAnimatable.value
 
     // Center display string (Minutes) & Pill display string (Seconds)
     val centerMinutesText = String.format(java.util.Locale.US, "%02d", minutes)
@@ -162,6 +166,9 @@ fun ConcentricPomodoroDial(
             .size(350.dp)
             .padding(8.dp)
     ) {
+        // Defer Animatable reads into draw phase to avoid 60/120fps Compose recompositions.
+        val animatedSecondsAngle = secondsAngleAnimatable.value
+        val animatedMinutesAngle = minutesAngleAnimatable.value
         val canvas = drawContext.canvas.nativeCanvas
         val fMin = minOf(size.width, size.height)
         val radius = fMin / 2.0f
@@ -235,7 +242,7 @@ fun ConcentricPomodoroDial(
                 textPaint.color = tickColor
                 textPaint.alpha = 180
                 textPaint.textSize = radius * 0.076f
-                val numStr = String.format(java.util.Locale.US, "%02d", i)
+                val numStr = MAJOR_TICK_LABELS[i / 5]
                 val fm = textPaint.fontMetrics
                 canvas.drawText(numStr, labelX, labelY - ((fm.descent + fm.ascent) / 2f), textPaint)
             }
@@ -267,7 +274,7 @@ fun ConcentricPomodoroDial(
                 textPaint.color = tickColor
                 textPaint.alpha = 190
                 textPaint.textSize = radius * 0.082f
-                val numStr = String.format(java.util.Locale.US, "%02d", i)
+                val numStr = MAJOR_TICK_LABELS[i / 5]
                 val fm = textPaint.fontMetrics
                 canvas.drawText(numStr, labelX, labelY - ((fm.descent + fm.ascent) / 2f), textPaint)
             }

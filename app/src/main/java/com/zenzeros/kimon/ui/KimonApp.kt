@@ -211,23 +211,16 @@ fun KimonApp(
     }
 
     val activity = context as? Activity
-    DisposableEffect(settingsState.keepScreenOn, pomodoroUiState.timerStatus) {
-        if (settingsState.keepScreenOn && pomodoroUiState.timerStatus == TimerStatus.RUNNING) {
-            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-        onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
 
-    // Live sync timer with wall-clock when screen turns on / app returns to foreground
+    // Pause 1-second timer UI loop when backgrounded/screen off; re-sync on return to foreground
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_START) {
-                pomodoroViewModel.syncWithWallClock()
+            when (event) {
+                Lifecycle.Event.ON_START,
+                Lifecycle.Event.ON_RESUME -> pomodoroViewModel.onUiForegrounded()
+                Lifecycle.Event.ON_STOP -> pomodoroViewModel.onUiBackgrounded()
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -273,6 +266,23 @@ fun KimonApp(
     // Settings Navigation Stack
     val settingsBackStack = rememberNavBackStack()
     val isSettingsOpen = settingsBackStack.isNotEmpty()
+
+    // Keep display awake ONLY while the Focus timer clock itself is actively visible & running
+    val shouldKeepScreenOn = settingsState.keepScreenOn &&
+        pomodoroUiState.timerStatus == TimerStatus.RUNNING &&
+        activeWorkspace == KimonWorkspace.FOCUS &&
+        focusTabIndex == 0 &&
+        !isSettingsOpen
+    DisposableEffect(shouldKeepScreenOn) {
+        if (shouldKeepScreenOn) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     // Handle deep-link navigation requests (e.g. from a notification tap)
     LaunchedEffect(navTarget) {

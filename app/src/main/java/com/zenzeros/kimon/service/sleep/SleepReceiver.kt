@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import com.google.android.gms.location.SleepClassifyEvent
 import com.google.android.gms.location.SleepSegmentEvent
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
@@ -88,18 +87,6 @@ class SleepReceiver : BroadcastReceiver() {
                         Log.i(TAG, "[SleepReceiver] Successfully saved SleepSession (ID=$id, Duration=${durationMinutes}m, Quality=$finalScore%)")
                     }
                 }
-
-                // 2. Handle Google Play Services Periodic Sleep Classify Events (every 10 min)
-                if (SleepClassifyEvent.hasEvents(intent)) {
-                    val classifyEvents = SleepClassifyEvent.extractEvents(intent)
-                    for (classify in classifyEvents) {
-                        Log.d(
-                            TAG,
-                            "[SleepClassify] Time: ${classify.timestampMillis}, Conf: ${classify.confidence}%, Motion: ${classify.motion}, Light: ${classify.light}"
-                        )
-                    }
-                }
-
             } catch (e: Exception) {
                 Log.e(TAG, "[SleepReceiver] Error handling broadcast in SleepReceiver", e)
             } finally {

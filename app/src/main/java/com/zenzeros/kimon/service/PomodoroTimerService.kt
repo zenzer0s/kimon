@@ -241,6 +241,9 @@ class PomodoroTimerService : Service() {
             }
 
             // Post persistent IMPORTANCE_HIGH completion alert on its own ID (survives stopForeground)
+            if (sessionStart > 0L) {
+                lastServiceCompletedSessionStartMs = sessionStart
+            }
             postCompletionNotification(this, state.modeLabel)
         }
 
@@ -423,12 +426,19 @@ class PomodoroTimerService : Service() {
         @Volatile
         private var lastUiHandledSessionStartMs: Long = 0L
 
+        @Volatile
+        private var lastServiceCompletedSessionStartMs: Long = 0L
+
         // Exposed so PomodoroViewModel can restore its own targetEndTimeMs after process death.
         var activeTargetEndTimeMs: Long = 0L
             private set
 
         fun markSessionHandledByUi(sessionStartTimeMs: Long) {
             lastUiHandledSessionStartMs = sessionStartTimeMs
+        }
+
+        fun wasSessionCompletedByService(sessionStartTimeMs: Long): Boolean {
+            return sessionStartTimeMs > 0L && lastServiceCompletedSessionStartMs == sessionStartTimeMs
         }
 
         fun postCompletionNotification(context: Context, modeLabel: String) {

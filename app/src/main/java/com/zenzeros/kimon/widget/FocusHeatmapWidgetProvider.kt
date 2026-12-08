@@ -35,12 +35,11 @@ class FocusHeatmapWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
+        if (appWidgetIds.isEmpty()) return
         val pendingResult = goAsync()
         widgetScope(context).launch {
             try {
-                for (appWidgetId in appWidgetIds) {
-                    updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
-                }
+                updateWidgetsBatch(context, appWidgetManager, appWidgetIds)
             } finally {
                 pendingResult.finish()
             }
@@ -53,15 +52,15 @@ class FocusHeatmapWidgetProvider : AppWidgetProvider() {
             intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
             intent.action == Intent.ACTION_BOOT_COMPLETED
         ) {
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val thisWidget = ComponentName(context, FocusHeatmapWidgetProvider::class.java)
+            val allWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
+            if (allWidgetIds.isEmpty()) return
+
             val pendingResult = goAsync()
             widgetScope(context).launch {
                 try {
-                    val appWidgetManager = AppWidgetManager.getInstance(context)
-                    val thisWidget = ComponentName(context, FocusHeatmapWidgetProvider::class.java)
-                    val allWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
-                    for (appWidgetId in allWidgetIds) {
-                        updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
-                    }
+                    updateWidgetsBatch(context, appWidgetManager, allWidgetIds)
                 } finally {
                     pendingResult.finish()
                 }
@@ -71,6 +70,7 @@ class FocusHeatmapWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_UPDATE_WIDGET = "com.zenzeros.kimon.widget.ACTION_UPDATE_HEATMAP_WIDGET"
+        private const val WIDGET_CLICK_REQUEST_CODE = 3101
         private val WEEK_DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
         private const val TOTAL_COLS = 10
 
@@ -79,21 +79,21 @@ class FocusHeatmapWidgetProvider : AppWidgetProvider() {
                 ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         fun updateAllWidgets(context: Context) {
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val thisWidget = ComponentName(context, FocusHeatmapWidgetProvider::class.java)
+            val widgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
+            if (widgetIds.isEmpty()) return
             widgetScope(context).launch {
-                val appWidgetManager = AppWidgetManager.getInstance(context)
-                val thisWidget = ComponentName(context, FocusHeatmapWidgetProvider::class.java)
-                for (appWidgetId in appWidgetManager.getAppWidgetIds(thisWidget)) {
-                    updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
-                }
+                updateWidgetsBatch(context, appWidgetManager, widgetIds)
             }
         }
 
-        suspend fun updateAppWidgetInternal(
+        private suspend fun updateWidgetsBatch(
             context: Context,
             appWidgetManager: AppWidgetManager,
-            appWidgetId: Int
+            appWidgetIds: IntArray
         ) {
-            val views = RemoteViews(context.packageName, R.layout.widget_focus_heatmap)
+            if (appWidgetIds.isEmpty()) return
             val database = (context.applicationContext as? KimonApplication)?.database
                 ?: KimonDatabase.getInstance(context, widgetScope(context))
             val zone = ZoneId.systemDefault()
@@ -122,33 +122,36 @@ class FocusHeatmapWidgetProvider : AppWidgetProvider() {
             }
 
             val streaksResult = CalculateStreaksUseCase().invoke(sessions)
-
             val bitmap = renderContinuousHeatmapBitmap(
                 context = context,
                 today = today,
                 activeDaysSet = activeDaysSet
             )
-            views.setImageViewBitmap(R.id.widget_heatmap_image, bitmap)
 
             val todayHours = todayFocusSeconds / 3600
             val todayMins = (todayFocusSeconds % 3600) / 60
             val todayText = if (todayHours > 0) "Today ${todayHours}h ${todayMins}m" else "Today ${todayMins}m"
-
-            views.setTextViewText(R.id.widget_today_badge, todayText)
-            views.setTextViewText(R.id.widget_streak_badge, "${streaksResult.currentStreakDays}d Streak")
+            val streakText = "${streaksResult.currentStreakDays}d Streak"
 
             val intent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_NAVIGATE_TO, "focus")
             }
             val pendingIntent = PendingIntent.getActivity(
                 context,
-                1,
+                WIDGET_CLICK_REQUEST_CODE,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
 
-            appWidgetManager.updateAppWidget(appWidgetId, views)
+            for (appWidgetId in appWidgetIds) {
+                val views = RemoteViews(context.packageName, R.layout.widget_focus_heatmap)
+                views.setImageViewBitmap(R.id.widget_heatmap_image, bitmap)
+                views.setTextViewText(R.id.widget_today_badge, todayText)
+                views.setTextViewText(R.id.widget_streak_badge, streakText)
+                views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+                appWidgetManager.updateAppWidget(appWidgetId, views)
+            }
         }
 
         private fun renderContinuousHeatmapBitmap(
@@ -156,10 +159,14 @@ class FocusHeatmapWidgetProvider : AppWidgetProvider() {
             today: LocalDate,
             activeDaysSet: Set<String>
         ): Bitmap {
-            val width = 1000
-            val height = 440
+            // 800x352 keeps widget crisp at 4x2 cells while cutting Binder IPC & RAM by 36%.
+            val width = 800
+            val height = 352
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
+            canvas.scale(0.8f, 0.8f)
+            val logicalWidth = 1000f
+            val logicalHeight = 440f
 
             val monthNames = DateFormatSymbols(Locale.getDefault()).months
 
@@ -204,9 +211,9 @@ class FocusHeatmapWidgetProvider : AppWidgetProvider() {
             val rows = 7
             val cornerRadius = 12f
 
-            val totalGridWidth = width - leftMargin - 14f
+            val totalGridWidth = logicalWidth - leftMargin - 14f
             val cellWidth = (totalGridWidth - (cols - 1) * spacing) / cols
-            val cellHeight = (height - topHeaderHeight - (rows - 1) * spacing - 6f) / rows
+            val cellHeight = (logicalHeight - topHeaderHeight - (rows - 1) * spacing - 6f) / rows
 
             val weekdayMetrics = weekdayPaint.fontMetrics
             val weekdayYOffset = (cellHeight / 2f) - (weekdayMetrics.ascent + weekdayMetrics.descent) / 2f

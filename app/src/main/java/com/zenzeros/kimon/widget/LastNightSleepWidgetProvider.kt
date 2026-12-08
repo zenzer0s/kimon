@@ -32,12 +32,11 @@ class LastNightSleepWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
+        if (appWidgetIds.isEmpty()) return
         val pendingResult = goAsync()
         widgetScope(context).launch {
             try {
-                for (appWidgetId in appWidgetIds) {
-                    updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
-                }
+                updateWidgetsBatch(context, appWidgetManager, appWidgetIds)
             } finally {
                 pendingResult.finish()
             }
@@ -50,15 +49,15 @@ class LastNightSleepWidgetProvider : AppWidgetProvider() {
             intent.action == Intent.ACTION_MY_PACKAGE_REPLACED ||
             intent.action == Intent.ACTION_BOOT_COMPLETED
         ) {
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val thisWidget = ComponentName(context, LastNightSleepWidgetProvider::class.java)
+            val allWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
+            if (allWidgetIds.isEmpty()) return
+
             val pendingResult = goAsync()
             widgetScope(context).launch {
                 try {
-                    val appWidgetManager = AppWidgetManager.getInstance(context)
-                    val thisWidget = ComponentName(context, LastNightSleepWidgetProvider::class.java)
-                    val allWidgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
-                    for (appWidgetId in allWidgetIds) {
-                        updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
-                    }
+                    updateWidgetsBatch(context, appWidgetManager, allWidgetIds)
                 } finally {
                     pendingResult.finish()
                 }
@@ -68,27 +67,28 @@ class LastNightSleepWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_UPDATE_WIDGET = "com.zenzeros.kimon.widget.ACTION_UPDATE_SLEEP_WIDGET"
+        private const val WIDGET_CLICK_REQUEST_CODE = 3102
 
         private fun widgetScope(context: Context): CoroutineScope =
             (context.applicationContext as? KimonApplication)?.applicationScope
                 ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         fun updateAllWidgets(context: Context) {
+            val appWidgetManager = AppWidgetManager.getInstance(context)
+            val thisWidget = ComponentName(context, LastNightSleepWidgetProvider::class.java)
+            val widgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
+            if (widgetIds.isEmpty()) return
             widgetScope(context).launch {
-                val appWidgetManager = AppWidgetManager.getInstance(context)
-                val thisWidget = ComponentName(context, LastNightSleepWidgetProvider::class.java)
-                for (appWidgetId in appWidgetManager.getAppWidgetIds(thisWidget)) {
-                    updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
-                }
+                updateWidgetsBatch(context, appWidgetManager, widgetIds)
             }
         }
 
-        suspend fun updateAppWidgetInternal(
+        private suspend fun updateWidgetsBatch(
             context: Context,
             appWidgetManager: AppWidgetManager,
-            appWidgetId: Int
+            appWidgetIds: IntArray
         ) {
-            val views = RemoteViews(context.packageName, R.layout.widget_last_night_sleep)
+            if (appWidgetIds.isEmpty()) return
             val kimonApp = context.applicationContext as? KimonApplication
             val database = kimonApp?.database ?: KimonDatabase.getInstance(context, widgetScope(context))
             val userSettingsRepo = kimonApp?.userSettingsRepository ?: UserSettingsRepository(context)
@@ -108,57 +108,60 @@ class LastNightSleepWidgetProvider : AppWidgetProvider() {
             val timeFormatter = DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault())
             val zone = ZoneId.systemDefault()
 
-            if (latestSession != null && latestSession.durationMinutes > 0) {
-                val durationHours = latestSession.durationMinutes / 60
-                val durationMins = latestSession.durationMinutes % 60
-                val durationText = "${durationHours}h ${durationMins}m"
-
-                val startTimeStr = Instant.ofEpochMilli(latestSession.startTimeEpochMs).atZone(zone).format(timeFormatter)
-                val endTimeStr = Instant.ofEpochMilli(latestSession.endTimeEpochMs).atZone(zone).format(timeFormatter)
-
-                val progressPercent = min(100, ((latestSession.durationMinutes * 100) / sleepGoalMinutes).toInt())
-                val goalHours = sleepGoalMinutes / 60
-                val goalText = "Time Asleep • $progressPercent% of ${goalHours}h goal"
-
-                val qualityRating = when {
-                    latestSession.qualityScore >= 85 -> "Optimal"
-                    latestSession.qualityScore >= 75 -> "Good"
-                    latestSession.qualityScore >= 60 -> "Fair"
-                    else -> "Low"
-                }
-
-                views.setViewVisibility(R.id.widget_header, View.VISIBLE)
-                views.setViewVisibility(R.id.widget_data_container, View.VISIBLE)
-                views.setViewVisibility(R.id.widget_bottom_container, View.VISIBLE)
-                views.setViewVisibility(R.id.widget_empty_container, View.GONE)
-
-                views.setTextViewText(R.id.widget_duration, durationText)
-                views.setTextViewText(R.id.widget_goal_text, goalText)
-                views.setTextViewText(R.id.widget_quality_badge, "$qualityRating • ${latestSession.qualityScore}")
-                views.setProgressBar(R.id.widget_progress, 100, progressPercent, false)
-                views.setTextViewText(R.id.widget_bedtime, startTimeStr)
-                views.setTextViewText(R.id.widget_wake_up, endTimeStr)
-            } else {
-                views.setViewVisibility(R.id.widget_header, View.VISIBLE)
-                views.setViewVisibility(R.id.widget_data_container, View.GONE)
-                views.setViewVisibility(R.id.widget_bottom_container, View.GONE)
-                views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
-                views.setTextViewText(R.id.widget_quality_badge, "No Data")
-            }
-
-            // Open Kimon app on widget click
             val intent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(MainActivity.EXTRA_NAVIGATE_TO, "sleep")
             }
             val pendingIntent = PendingIntent.getActivity(
                 context,
-                0,
+                WIDGET_CLICK_REQUEST_CODE,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
 
-            appWidgetManager.updateAppWidget(appWidgetId, views)
+            for (appWidgetId in appWidgetIds) {
+                val views = RemoteViews(context.packageName, R.layout.widget_last_night_sleep)
+                if (latestSession != null && latestSession.durationMinutes > 0) {
+                    val durationHours = latestSession.durationMinutes / 60
+                    val durationMins = latestSession.durationMinutes % 60
+                    val durationText = "${durationHours}h ${durationMins}m"
+
+                    val startTimeStr = Instant.ofEpochMilli(latestSession.startTimeEpochMs).atZone(zone).format(timeFormatter)
+                    val endTimeStr = Instant.ofEpochMilli(latestSession.endTimeEpochMs).atZone(zone).format(timeFormatter)
+
+                    val progressPercent = min(100, ((latestSession.durationMinutes * 100) / sleepGoalMinutes).toInt())
+                    val goalHours = sleepGoalMinutes / 60
+                    val goalText = "Time Asleep • $progressPercent% of ${goalHours}h goal"
+
+                    val qualityRating = when {
+                        latestSession.qualityScore >= 85 -> "Optimal"
+                        latestSession.qualityScore >= 75 -> "Good"
+                        latestSession.qualityScore >= 60 -> "Fair"
+                        else -> "Low"
+                    }
+
+                    views.setViewVisibility(R.id.widget_header, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_data_container, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_bottom_container, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_empty_container, View.GONE)
+
+                    views.setTextViewText(R.id.widget_duration, durationText)
+                    views.setTextViewText(R.id.widget_goal_text, goalText)
+                    views.setTextViewText(R.id.widget_quality_badge, "$qualityRating • ${latestSession.qualityScore}")
+                    views.setProgressBar(R.id.widget_progress, 100, progressPercent, false)
+                    views.setTextViewText(R.id.widget_bedtime, startTimeStr)
+                    views.setTextViewText(R.id.widget_wake_up, endTimeStr)
+                } else {
+                    views.setViewVisibility(R.id.widget_header, View.VISIBLE)
+                    views.setViewVisibility(R.id.widget_data_container, View.GONE)
+                    views.setViewVisibility(R.id.widget_bottom_container, View.GONE)
+                    views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE)
+                    views.setTextViewText(R.id.widget_quality_badge, "No Data")
+                }
+
+                views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
+                appWidgetManager.updateAppWidget(appWidgetId, views)
+            }
         }
     }
 }

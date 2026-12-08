@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toColorInt
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.data.local.entity.TagEntity
+import com.zenzeros.kimon.ui.components.rememberIsPowerSaveMode
 import com.zenzeros.kimon.ui.pomodoro.ConcentricPomodoroDial
 import com.zenzeros.kimon.ui.pomodoro.FlipCardPomodoroClock
 import com.zenzeros.kimon.ui.pomodoro.PomodoroMode
@@ -163,7 +164,8 @@ fun FocusScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (isRunning) {
+                        val isPowerSaveMode = rememberIsPowerSaveMode()
+                        if (isRunning && !isPowerSaveMode) {
                             val pulseTransition = rememberInfiniteTransition(label = "modeDotPulse")
                             val pulseScale by pulseTransition.animateFloat(
                                 initialValue = 0.85f,

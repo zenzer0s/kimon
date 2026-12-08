@@ -3,22 +3,22 @@ package com.zenzeros.kimon.service.step
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
 import java.text.NumberFormat
-import java.time.Duration
 import java.time.LocalDate
-import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +34,15 @@ class StepCounterService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var trailingUpdateJob: Job? = null
+    private var dateChangeReceiverRegistered = false
+
+    // Zero-wakeup midnight rollover: system broadcasts ACTION_DATE_CHANGED at 00:00
+    // (unlike coroutine delay() which pauses during Doze deep sleep).
+    private val dateChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            (applicationContext as? KimonApplication)?.stepCounterManager?.loadSavedTodaySteps()
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -125,15 +134,19 @@ class StepCounterService : Service() {
             }
         }
 
-        // The step total is derived from the calendar day. Without a walking sensor event
-        // crossing midnight, the persisted "today" count and this notification keep showing
-        // yesterday's number until the user next moves. Re-read on each day boundary.
-        serviceScope.launch {
-            while (true) {
-                delay(millisUntilNextMidnight())
-                kimonApp.stepCounterManager.loadSavedTodaySteps()
-            }
+        // Refresh today's counter cleanly on midnight / timezone change with zero polling timers.
+        val dateFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
         }
+        ContextCompat.registerReceiver(
+            this,
+            dateChangeReceiver,
+            dateFilter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        dateChangeReceiverRegistered = true
     }
 
     private fun postOngoingUpdate(steps: Int, goal: Int) {
@@ -178,13 +191,6 @@ class StepCounterService : Service() {
         } catch (_: SecurityException) {}
     }
 
-    private fun millisUntilNextMidnight(): Long {
-        val zone = ZoneId.systemDefault()
-        val now = ZonedDateTime.now(zone)
-        val nextMidnight = LocalDate.now(zone).plusDays(1).atStartOfDay(zone)
-        return Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1_000L)
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val kimonApp = applicationContext as? KimonApplication
         if (kimonApp?.stepCounterManager?.hasPermission() != true) {
@@ -205,6 +211,12 @@ class StepCounterService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (dateChangeReceiverRegistered) {
+            try {
+                unregisterReceiver(dateChangeReceiver)
+            } catch (_: Exception) {}
+            dateChangeReceiverRegistered = false
+        }
         trailingUpdateJob?.cancel()
         serviceScope.cancel()
         val kimonApp = applicationContext as? KimonApplication

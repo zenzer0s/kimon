@@ -55,8 +55,10 @@ class SleepMonitorManager(
                     return@launch
                 }
 
-                Log.i(TAG, "[SleepMonitorManager] Registering Google Play Services Sleep API updates...")
-                val request = SleepSegmentRequest.getDefaultSleepSegmentRequest()
+                Log.i(TAG, "[SleepMonitorManager] Registering Google Play Services Sleep API updates (segments only)...")
+                // SEGMENT_EVENTS_ONLY avoids waking the app every 10 minutes for unused SleepClassifyEvent
+                // broadcasts (~144 wakeups/day saved) while still delivering morning SleepSegmentEvents.
+                val request = SleepSegmentRequest(SleepSegmentRequest.SEGMENT_EVENTS_ONLY)
                 val pendingIntent = getSleepPendingIntent()
                 val client = ActivityRecognition.getClient(context)
 

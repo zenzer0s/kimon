@@ -82,11 +82,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var lastWidgetRefreshMs: Long = 0L
+
     override fun onResume() {
         super.onResume()
-        lifecycleScope.launch(Dispatchers.Default) {
-            LastNightSleepWidgetProvider.updateAllWidgets(this@MainActivity)
-            FocusHeatmapWidgetProvider.updateAllWidgets(this@MainActivity)
+        // In-app session/sleep writes already push-update widgets directly; throttle resume refreshes
+        // to avoid redundant Room reads & bitmap IPC on every app switch.
+        val now = System.currentTimeMillis()
+        if (now - lastWidgetRefreshMs >= WIDGET_RESUME_REFRESH_INTERVAL_MS) {
+            lastWidgetRefreshMs = now
+            LastNightSleepWidgetProvider.updateAllWidgets(this)
+            FocusHeatmapWidgetProvider.updateAllWidgets(this)
         }
     }
 
@@ -123,5 +129,6 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_NAVIGATE_TO = "navigate_to"
         private const val PERM_PREFS = "kimon_permission_prefs"
         private const val KEY_NOTIF_PERMISSION_ASKED = "post_notifications_asked"
+        private const val WIDGET_RESUME_REFRESH_INTERVAL_MS = 30 * 60 * 1000L
     }
 }

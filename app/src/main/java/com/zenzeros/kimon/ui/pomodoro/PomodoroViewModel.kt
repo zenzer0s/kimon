@@ -360,6 +360,30 @@ class PomodoroViewModel(
         }
     }
 
+    /**
+     * Pauses the 1-second UI countdown loop while the Activity is stopped/backgrounded or the
+     * screen is off. [PomodoroTimerService] handles the chronometer notification and Doze-safe
+     * completion alarm with zero per-second wakeups.
+     */
+    fun onUiBackgrounded() {
+        timerJob?.cancel()
+        timerJob = null
+    }
+
+    /**
+     * Resumes wall-clock synchronization and restarts the 1-second UI loop when returning to
+     * foreground.
+     */
+    fun onUiForegrounded() {
+        syncWithWallClock()
+        if (_uiState.value.timerStatus == TimerStatus.RUNNING &&
+            targetEndTimeMs > 0L &&
+            timerJob?.isActive != true
+        ) {
+            launchCountdownLoop()
+        }
+    }
+
     fun syncWithWallClock() {
         if (_uiState.value.timerStatus == TimerStatus.RUNNING && targetEndTimeMs > 0L) {
             val now = clock()
@@ -368,19 +392,22 @@ class PomodoroViewModel(
                 _uiState.update { it.copy(remainingSeconds = newRemaining) }
             }
             if (newRemaining <= 0) {
-                onTimerFinished()
+                val handledByService = timerServiceController.wasSessionCompletedByService(sessionStartTimeMs)
+                onTimerFinished(alreadyRecordedByService = handledByService)
             }
         }
     }
 
-    private fun onTimerFinished() {
+    private fun onTimerFinished(alreadyRecordedByService: Boolean = false) {
         timerJob?.cancel()
         finishTransitionJob?.cancel()
         finishTransitionJob = null
         targetEndTimeMs = 0L
         restoreDnd()
         val handledStartMs = sessionStartTimeMs
-        timerServiceController.markSessionHandledByUi(handledStartMs)
+        if (!alreadyRecordedByService) {
+            timerServiceController.markSessionHandledByUi(handledStartMs)
+        }
         timerServiceController.stop()
 
         val currentState = _uiState.value
@@ -388,18 +415,19 @@ class PomodoroViewModel(
 
         _uiState.update { it.copy(timerStatus = TimerStatus.IDLE) }
 
-        saveSession(
-            startTimeMs = sessionStartTimeMs.takeIf { it > 0 } ?: (endTime - currentState.totalSeconds * 1000L),
-            endTimeMs = endTime,
-            targetDurationSeconds = currentState.totalSeconds,
-            actualDurationSeconds = currentState.totalSeconds,
-            isCompleted = true
-        )
+        if (!alreadyRecordedByService) {
+            saveSession(
+                startTimeMs = sessionStartTimeMs.takeIf { it > 0 } ?: (endTime - currentState.totalSeconds * 1000L),
+                endTimeMs = endTime,
+                targetDurationSeconds = currentState.totalSeconds,
+                actualDurationSeconds = currentState.totalSeconds,
+                isCompleted = true
+            )
+            playAlarmAndVibration()
+            timerServiceController.notifyCompleted(currentState.currentMode.label)
+        }
 
         sessionStartTimeMs = 0L
-
-        playAlarmAndVibration()
-        timerServiceController.notifyCompleted(currentState.currentMode.label)
 
         // Auto switch mode: FOCUS -> SHORT_BREAK (or LONG_BREAK)
         finishTransitionJob = viewModelScope.launch {
