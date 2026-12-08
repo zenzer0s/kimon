@@ -114,19 +114,24 @@ class CalculateStreaksUseCaseTest {
 
     @Test
     fun `multiple sessions on same day counts as 1 distinct day`() {
-        val now = System.currentTimeMillis()
+        val baseTime = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 10)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
         val sessions = listOf(
             FocusSessionEntity(
                 sessionType = "POMODORO",
-                startTimeEpochMs = now,
-                endTimeEpochMs = now + 1500000,
+                startTimeEpochMs = baseTime,
+                endTimeEpochMs = baseTime + 1500000,
                 targetDurationSeconds = 1500,
                 actualDurationSeconds = 1500
             ),
             FocusSessionEntity(
                 sessionType = "POMODORO",
-                startTimeEpochMs = now + 2000000,
-                endTimeEpochMs = now + 3500000,
+                startTimeEpochMs = baseTime + 2000000,
+                endTimeEpochMs = baseTime + 3500000,
                 targetDurationSeconds = 1500,
                 actualDurationSeconds = 1500
             )

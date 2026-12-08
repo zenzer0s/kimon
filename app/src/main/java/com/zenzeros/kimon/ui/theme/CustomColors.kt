@@ -8,12 +8,10 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme.colorScheme
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.TopAppBarColors
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 
 @Immutable
 data class KimonThemeConfig(
@@ -25,14 +23,7 @@ data class KimonThemeConfig(
 val LocalKimonThemeConfig = staticCompositionLocalOf { KimonThemeConfig() }
 
 object CustomColors {
-    val topBarColors: TopAppBarColors
-        @Composable get() =
-            TopAppBarDefaults.topAppBarColors(
-                containerColor = colorScheme.surfaceContainerLow,
-                scrolledContainerColor = colorScheme.surfaceContainerLow
-            )
-
-    val cardContainerColor: androidx.compose.ui.graphics.Color
+    val cardContainerColor: Color
         @Composable get() {
             val config = LocalKimonThemeConfig.current
             return if (config.isDark) {
@@ -40,43 +31,6 @@ object CustomColors {
             } else {
                 colorScheme.surfaceContainerLowest
             }
-        }
-
-    val cardBorder: androidx.compose.foundation.BorderStroke
-        @Composable get() {
-            val config = LocalKimonThemeConfig.current
-            return androidx.compose.foundation.BorderStroke(
-                width = 1.dp,
-                color = colorScheme.outlineVariant.copy(
-                    alpha = when {
-                        config.isAmoled -> 0.18f
-                        config.isDark -> 0.22f
-                        else -> 0.35f
-                    }
-                )
-            )
-        }
-
-    val innerCardContainerColor: androidx.compose.ui.graphics.Color
-        @Composable get() {
-            val config = LocalKimonThemeConfig.current
-            return if (config.isAmoled) {
-                colorScheme.surfaceContainer
-            } else {
-                colorScheme.surfaceContainerLow
-            }
-        }
-
-    val innerCardBorderColor: androidx.compose.ui.graphics.Color
-        @Composable get() {
-            val config = LocalKimonThemeConfig.current
-            return colorScheme.outlineVariant.copy(
-                alpha = when {
-                    config.isAmoled -> 0.22f
-                    config.isDark -> 0.25f
-                    else -> 0.42f
-                }
-            )
         }
 
     val listItemColors: ListItemColors

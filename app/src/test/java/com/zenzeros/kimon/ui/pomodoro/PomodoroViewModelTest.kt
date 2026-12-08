@@ -57,6 +57,7 @@ class PomodoroViewModelTest {
         override suspend fun deleteTag(tag: TagEntity) {}
         override suspend fun getAllTagsList(): List<TagEntity> = emptyList()
         override suspend fun deleteAllTags() {}
+        override suspend fun deleteBuiltInTags() {}
     }
 
     private class FakeSettingsProvider(

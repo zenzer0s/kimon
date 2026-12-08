@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -844,7 +845,7 @@ private fun WeeklyDistributionCardContent(
     val ringTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
     val untaggedLabel = stringResource(R.string.tag_no_tag)
 
-    var animateSweepTarget by remember(selectedWeekStart) { mutableStateOf(0f) }
+    var animateSweepTarget by remember(selectedWeekStart) { mutableFloatStateOf(0f) }
     LaunchedEffect(selectedWeekStart, distributions) {
         animateSweepTarget = 1f
     }
