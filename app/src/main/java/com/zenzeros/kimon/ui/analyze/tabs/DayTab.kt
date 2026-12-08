@@ -3,7 +3,14 @@
 package com.zenzeros.kimon.ui.analyze.tabs
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -438,28 +445,43 @@ fun DayTab(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    if (stats.timelineSessions.isEmpty()) {
-                        AnalyzeEmptyState(
-                            icon = R.drawable.ic_focus,
-                            message = stringResource(R.string.empty_no_focus_sessions_day),
-                            actionText = stringResource(R.string.action_start_focus),
-                            onActionClick = onNavigateToFocus
-                        )
-                    } else {
-                        val timeFormatter = remember { DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault()) }
-                        val zone = remember { ZoneId.systemDefault() }
+                    val timelineEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                    val timelineSpatial = spring<IntOffset>(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                    AnimatedContent(
+                        targetState = Pair(selectedDate, stats.timelineSessions),
+                        contentKey = { it.first },
+                        transitionSpec = {
+                            val dir = if (targetState.first > initialState.first) 1 else -1
+                            (fadeIn(timelineEffects) + slideInHorizontally(timelineSpatial) { dir * (it / 8) }) togetherWith
+                                (fadeOut(timelineEffects) + slideOutHorizontally(timelineSpatial) { -dir * (it / 8) })
+                        },
+                        label = "dayTimelineTransition"
+                    ) { (_, timelineSessions) ->
+                        if (timelineSessions.isEmpty()) {
+                            AnalyzeEmptyState(
+                                icon = R.drawable.ic_focus,
+                                message = stringResource(R.string.empty_no_focus_sessions_day),
+                                actionText = stringResource(R.string.action_start_focus),
+                                onActionClick = onNavigateToFocus
+                            )
+                        } else {
+                            val timeFormatter = remember { DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault()) }
+                            val zone = remember { ZoneId.systemDefault() }
 
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(0.dp),
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        ) {
-                            stats.timelineSessions.forEachIndexed { index, item ->
-                                val itemShapes = ListItemDefaults.segmentedShapes(
-                                    index = index,
-                                    count = stats.timelineSessions.size
-                                )
-                                val isFirst = index == 0
-                                val isLast = index == stats.timelineSessions.size - 1
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(0.dp),
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            ) {
+                                timelineSessions.forEachIndexed { index, item ->
+                                    val itemShapes = ListItemDefaults.segmentedShapes(
+                                        index = index,
+                                        count = timelineSessions.size
+                                    )
+                                    val isFirst = index == 0
+                                    val isLast = index == timelineSessions.size - 1
                                 val isBreak = item.session.sessionType != "POMODORO"
 
                                 val tagColor = remember(item.tag?.colorHex, isBreak) {
@@ -603,6 +625,7 @@ fun DayTab(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

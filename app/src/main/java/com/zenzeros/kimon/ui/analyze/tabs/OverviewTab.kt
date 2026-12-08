@@ -3,6 +3,13 @@
 package com.zenzeros.kimon.ui.analyze.tabs
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +50,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -357,6 +366,7 @@ private fun ActivityLogContent(
     val today = LocalDate.now()
     val todayDayOfMonth = today.dayOfMonth
     val isCurrentMonth = YearMonth.from(today) == yearMonth
+    val haptic = LocalHapticFeedback.current
 
     Column(
         modifier = Modifier.padding(11.dp)
@@ -451,7 +461,10 @@ private fun ActivityLogContent(
                         buttonGroupContent = {
                             FilledTonalToggleButton(
                                 checked = false,
-                                onCheckedChange = { onPreviousMonth() },
+                                onCheckedChange = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onPreviousMonth()
+                                },
                                 shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                                 colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
                                     containerColor = CustomColors.innerCardContainerColor,
@@ -479,7 +492,10 @@ private fun ActivityLogContent(
                         buttonGroupContent = {
                             FilledTonalToggleButton(
                                 checked = false,
-                                onCheckedChange = { onNextMonth() },
+                                onCheckedChange = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onNextMonth()
+                                },
                                 shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                                 colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
                                     containerColor = CustomColors.innerCardContainerColor,
@@ -540,80 +556,96 @@ private fun ActivityLogContent(
         val todayBorder = remember(primaryColor) { androidx.compose.foundation.BorderStroke(1.2.dp, primaryColor) }
         val focusedBorder = remember(primaryColor) { androidx.compose.foundation.BorderStroke(1.dp, primaryColor) }
 
-        // Vertical Weekday Calendar Heatmap (7 Rows: Mon-Sun x 6 Columns)
-        Column(
-            verticalArrangement = Arrangement.spacedBy(2.5.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 26.dp)
-        ) {
-            gridRows.forEachIndexed { row, cols ->
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    // Left Weekday Label
-                    Box(
-                        modifier = Modifier
-                            .width(22.dp)
-                            .aspectRatio(1f),
-                        contentAlignment = Alignment.CenterStart
+        // Vertical Weekday Calendar Heatmap (7 Rows: Mon-Sun x 6 Columns) with Directional Slide
+        val gridEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        val gridSpatial = spring<IntOffset>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        )
+        AnimatedContent(
+            targetState = Pair(yearMonth, gridRows),
+            contentKey = { it.first },
+            transitionSpec = {
+                val dir = if (targetState.first > initialState.first) 1 else -1
+                (fadeIn(gridEffects) + slideInHorizontally(gridSpatial) { dir * (it / 6) }) togetherWith
+                    (fadeOut(gridEffects) + slideOutHorizontally(gridSpatial) { -dir * (it / 6) })
+            },
+            label = "overviewCalendarGridTransition"
+        ) { (_, rows) ->
+            Column(
+                verticalArrangement = Arrangement.spacedBy(2.5.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 26.dp)
+            ) {
+                rows.forEachIndexed { row, cols ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = ACTIVITY_LOG_WEEK_DAYS[row],
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 9.sp
-                            ),
-                            color = onSurfaceVariantColor.copy(alpha = 0.7f)
-                        )
-                    }
+                        // Left Weekday Label
+                        Box(
+                            modifier = Modifier
+                                .width(22.dp)
+                                .aspectRatio(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = ACTIVITY_LOG_WEEK_DAYS[row],
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 9.sp
+                                ),
+                                color = onSurfaceVariantColor.copy(alpha = 0.7f)
+                            )
+                        }
 
-                    // 6 Columns of Day Cells (1:1 Compact Squares)
-                    cols.forEach { cell ->
-                        if (cell != null) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                                    .clip(ActivityDayShape)
-                                    .then(
-                                        when {
-                                            cell.isFocused && cell.isToday -> Modifier
-                                                .background(primaryColor)
-                                                .border(todayBorder, ActivityDayShape)
-                                            cell.isFocused -> Modifier
-                                                .background(primaryColor)
-                                                .border(focusedBorder, ActivityDayShape)
-                                            cell.isToday -> Modifier
-                                                .background(primaryContainerColor)
-                                                .border(todayBorder, ActivityDayShape)
-                                            else -> Modifier.background(surfaceContainerColor)
+                        // 6 Columns of Day Cells (1:1 Compact Squares)
+                        cols.forEach { cell ->
+                            if (cell != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
+                                        .clip(ActivityDayShape)
+                                        .then(
+                                            when {
+                                                cell.isFocused && cell.isToday -> Modifier
+                                                    .background(primaryColor)
+                                                    .border(todayBorder, ActivityDayShape)
+                                                cell.isFocused -> Modifier
+                                                    .background(primaryColor)
+                                                    .border(focusedBorder, ActivityDayShape)
+                                                cell.isToday -> Modifier
+                                                    .background(primaryContainerColor)
+                                                    .border(todayBorder, ActivityDayShape)
+                                                else -> Modifier.background(surfaceContainerColor)
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = cell.dayNumber.toString(),
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontWeight = if (cell.isToday || cell.isFocused) FontWeight.Bold else FontWeight.Normal,
+                                            fontSize = 9.sp
+                                        ),
+                                        color = when {
+                                            cell.isFocused -> onPrimaryColor
+                                            cell.isToday -> onPrimaryContainerColor
+                                            else -> onSurfaceVariantColor
                                         }
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = cell.dayNumber.toString(),
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = if (cell.isToday || cell.isFocused) FontWeight.Bold else FontWeight.Normal,
-                                        fontSize = 9.sp
-                                    ),
-                                    color = when {
-                                        cell.isFocused -> onPrimaryColor
-                                        cell.isToday -> onPrimaryContainerColor
-                                        else -> onSurfaceVariantColor
-                                    }
+                                    )
+                                }
+                            } else {
+                                // Blank slot maintaining perfect square aspect ratio
+                                Spacer(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .aspectRatio(1f)
                                 )
                             }
-                        } else {
-                            // Blank slot maintaining perfect square aspect ratio
-                            Spacer(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                            )
                         }
                     }
                 }

@@ -1,43 +1,41 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.zenzeros.kimon.ui.analyze
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,8 +47,8 @@ import com.zenzeros.kimon.ui.analyze.tabs.OverviewTab
 import com.zenzeros.kimon.ui.analyze.tabs.WeekTab
 import com.zenzeros.kimon.ui.analyze.tabs.YearTab
 import com.zenzeros.kimon.ui.components.expressivePagerPageDepth
+import com.zenzeros.kimon.ui.theme.CustomColors
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 enum class AnalyzeTimeRange(val labelRes: Int) {
     OVERVIEW(R.string.analyze_tab_overview),
@@ -80,6 +78,10 @@ fun AnalyzeScreen(
         initialPage = 0,
         pageCount = { ANALYZE_RANGES.size }
     )
+    var selectedRangeIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pagerState.settledPage) {
+        selectedRangeIndex = pagerState.settledPage
+    }
 
     val overviewStats by viewModel.overviewStats.collectAsStateWithLifecycle()
     val overviewMonth by viewModel.overviewMonth.collectAsStateWithLifecycle()
@@ -96,105 +98,58 @@ fun AnalyzeScreen(
     Column(
         modifier = modifier.fillMaxSize()
     ) {
-        // Expressive Segmented Capsule Tab Control with Continuous Sliding Motion
-        Box(
+        // Native Material 3 Expressive Connected ButtonGroup Range Selector
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 6.dp),
-            contentAlignment = Alignment.Center
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = androidx.compose.foundation.BorderStroke(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(4.dp)
-                ) {
-                    val tabCount = ANALYZE_RANGES.size
-                    val totalWidth = maxWidth
-                    val tabWidth = totalWidth / tabCount
-                    val activeTabIndex by remember {
-                        derivedStateOf {
-                            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                                .roundToInt()
-                                .coerceIn(0, tabCount - 1)
-                        }
-                    }
-
-                    // 1. Continuous Floating Indicator Pill with Spring Physics
-                    Box(
-                        modifier = Modifier
-                            .offset {
-                                val scrollPosition = pagerState.currentPage + pagerState.currentPageOffsetFraction
-                                val xOffsetPx = (tabWidth.toPx() * scrollPosition).roundToInt()
-                                IntOffset(x = xOffsetPx, y = 0)
-                            }
-                            .width(tabWidth)
-                            .height(40.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                    )
-
-                    // 2. Interactive Label Layer with Interpolated Color States
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(40.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ANALYZE_RANGES.forEachIndexed { index, range ->
-                            val isSelected = activeTabIndex == index
-                            val textColor by animateColorAsState(
-                                targetValue = if (isSelected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                label = "analyzeTabTextColor"
-                            )
-                            val fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(40.dp)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        coroutineScope.launch {
-                                            pagerState.animateScrollToPage(
-                                                index,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                )
-                                            )
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = stringResource(range.labelRes),
-                                    fontWeight = fontWeight,
-                                    fontSize = 13.sp,
-                                    letterSpacing = (-0.2).sp,
-                                    color = textColor,
-                                    maxLines = 1,
-                                    softWrap = false
+            ANALYZE_RANGES.forEachIndexed { index, range ->
+                val isSelected = selectedRangeIndex == index
+                ToggleButton(
+                    checked = isSelected,
+                    onCheckedChange = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedRangeIndex = index
+                        coroutineScope.launch {
+                            pagerState.animateScrollToPage(
+                                index,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
                                 )
-                            }
+                            )
                         }
-                    }
+                    },
+                    shapes = when (index) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        ANALYZE_RANGES.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    },
+                    colors = ToggleButtonDefaults.toggleButtonColors(
+                        containerColor = CustomColors.cardContainerColor,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        checkedContainerColor = MaterialTheme.colorScheme.primary,
+                        checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    border = if (isSelected) null else CustomColors.cardBorder,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                ) {
+                    Text(
+                        text = stringResource(range.labelRes),
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 13.sp,
+                            letterSpacing = (-0.2).sp
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }

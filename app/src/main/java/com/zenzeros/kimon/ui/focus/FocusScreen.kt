@@ -40,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,6 +67,7 @@ import com.zenzeros.kimon.ui.pomodoro.FlipCardPomodoroClock
 import com.zenzeros.kimon.ui.pomodoro.PomodoroMode
 import com.zenzeros.kimon.ui.pomodoro.TimerStatus
 import com.zenzeros.kimon.ui.pomodoro.WavyRingPomodoroClock
+import com.zenzeros.kimon.ui.theme.CustomColors
 
 @Composable
 fun FocusScreen(
@@ -171,7 +173,14 @@ fun FocusScreen(
                                 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                 modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                                 else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                            }
+                            },
+                            colors = ToggleButtonDefaults.toggleButtonColors(
+                                containerColor = CustomColors.cardContainerColor,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            border = if (currentMode == mode) null else CustomColors.cardBorder
                         ) {
                             Text(
                                 text = label,

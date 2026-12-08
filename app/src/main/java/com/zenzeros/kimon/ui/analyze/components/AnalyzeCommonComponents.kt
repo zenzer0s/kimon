@@ -2,8 +2,16 @@
 
 package com.zenzeros.kimon.ui.analyze.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +27,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.Icon
@@ -37,10 +47,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenzeros.kimon.R
@@ -167,6 +180,7 @@ fun AnalyzeNavigationHeader(
     modifier: Modifier = Modifier,
     pillContent: @Composable () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -209,7 +223,10 @@ fun AnalyzeNavigationHeader(
                 buttonGroupContent = {
                     FilledTonalToggleButton(
                         checked = false,
-                        onCheckedChange = { onPreviousClick() },
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onPreviousClick()
+                        },
                         shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                         colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
                             containerColor = CustomColors.cardContainerColor,
@@ -235,7 +252,10 @@ fun AnalyzeNavigationHeader(
                 buttonGroupContent = {
                     FilledTonalToggleButton(
                         checked = false,
-                        onCheckedChange = { onNextClick() },
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onNextClick()
+                        },
                         shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                         colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
                             containerColor = CustomColors.cardContainerColor,
@@ -326,18 +346,34 @@ fun MetricTileCard(
 
             Spacer(modifier = Modifier.height(2.dp))
 
-            // Metric Value
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                    fontFamily = LocalAppFonts.current.topBarTitle
-                ),
-                color = valueColor,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                maxLines = 1
+            // Metric Value with vertical roll-up animation & emphasized typography
+            val valueEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            val valueSpatial = spring<IntOffset>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium
             )
+            AnimatedContent(
+                targetState = value,
+                transitionSpec = {
+                    (fadeIn(valueEffects) + slideInVertically(valueSpatial) { it / 3 }) togetherWith
+                        (fadeOut(valueEffects) + slideOutVertically(valueSpatial) { -it / 3 }) using
+                        SizeTransform(clip = false)
+                },
+                label = "metricTileValue"
+            ) { animatedValue ->
+                Text(
+                    text = animatedValue,
+                    style = MaterialTheme.typography.titleLargeEmphasized.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.5.sp,
+                        letterSpacing = (-0.3).sp,
+                        fontFamily = LocalAppFonts.current.topBarTitle
+                    ),
+                    color = valueColor,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -383,15 +419,32 @@ fun CompactSummaryTile(
 
             Spacer(modifier = Modifier.height(2.dp))
 
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    fontFamily = LocalAppFonts.current.topBarTitle
-                ),
-                color = valueColor
+            val valueEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            val valueSpatial = spring<IntOffset>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium
             )
+            AnimatedContent(
+                targetState = value,
+                transitionSpec = {
+                    (fadeIn(valueEffects) + slideInVertically(valueSpatial) { it / 3 }) togetherWith
+                        (fadeOut(valueEffects) + slideOutVertically(valueSpatial) { -it / 3 }) using
+                        SizeTransform(clip = false)
+                },
+                label = "compactTileValue"
+            ) { animatedValue ->
+                Text(
+                    text = animatedValue,
+                    style = MaterialTheme.typography.titleMediumEmphasized.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.5.sp,
+                        letterSpacing = (-0.2).sp,
+                        fontFamily = LocalAppFonts.current.topBarTitle
+                    ),
+                    color = valueColor,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -417,7 +470,7 @@ fun AnalyzeEmptyState(
         Box(
             modifier = Modifier
                 .size(56.dp)
-                .clip(CircleShape)
+                .clip(MaterialShapes.Cookie7Sided.toShape())
                 .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
             contentAlignment = Alignment.Center
         ) {
@@ -442,29 +495,29 @@ fun AnalyzeEmptyState(
         )
 
         if (actionText != null && onActionClick != null) {
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { onActionClick() }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            FilledTonalButton(
+                onClick = onActionClick,
+                shapes = ButtonDefaults.shapes(
+                    shape = CircleShape,
+                    pressedShape = RoundedCornerShape(10.dp)
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.height(34.dp)
             ) {
                 Text(
                     text = actionText,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 12.sp
-                    ),
-                    color = MaterialTheme.colorScheme.primary
+                    )
                 )
+                Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     painter = painterResource(R.drawable.ic_chevron_right),
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                    modifier = Modifier.size(14.dp)
                 )
             }
         }
