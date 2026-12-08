@@ -8,12 +8,18 @@ import androidx.activity.compose.BackHandler
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -21,6 +27,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,9 +38,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -41,13 +50,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,11 +62,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -214,18 +225,27 @@ fun KimonApp(
         initialPage = 0,
         pageCount = { enabledTabs.size }
     )
+    var selectedTabIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(enabledTabs.size) {
+        if (selectedTabIndex >= enabledTabs.size) {
+            selectedTabIndex = (enabledTabs.size - 1).coerceAtLeast(0)
+        }
+    }
 
     // Handle deep-link navigation requests (e.g. from a notification tap)
     LaunchedEffect(navTarget, enabledTabs) {
         val pageSpec = spring<Float>(
-            dampingRatio = Spring.DampingRatioLowBouncy,
+            dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow
         )
         when (navTarget) {
             null -> Unit
             "sleep" -> {
                 val idx = enabledTabs.indexOf(KimonTab.SLEEP)
-                if (idx >= 0) mainTabPagerState.animateScrollToPage(idx, animationSpec = pageSpec)
+                if (idx >= 0) {
+                    selectedTabIndex = idx
+                    mainTabPagerState.animateScrollToPage(idx, animationSpec = pageSpec)
+                }
                 onNavTargetHandled()
             }
             "steps" -> {
@@ -234,7 +254,10 @@ fun KimonApp(
                 } else {
                     enabledTabs.indexOf(KimonTab.SLEEP)
                 }
-                if (idx >= 0) mainTabPagerState.animateScrollToPage(idx, animationSpec = pageSpec)
+                if (idx >= 0) {
+                    selectedTabIndex = idx
+                    mainTabPagerState.animateScrollToPage(idx, animationSpec = pageSpec)
+                }
                 onNavTargetHandled()
             }
             else -> onNavTargetHandled()
@@ -259,12 +282,13 @@ fun KimonApp(
     }
 
     // Handle back press from other tabs to return to Focus
-    BackHandler(enabled = !isSettingsOpen && mainTabPagerState.currentPage != 0) {
+    BackHandler(enabled = !isSettingsOpen && selectedTabIndex != 0) {
+        selectedTabIndex = 0
         coroutineScope.launch {
             mainTabPagerState.animateScrollToPage(
                 0,
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    dampingRatio = Spring.DampingRatioNoBouncy,
                     stiffness = Spring.StiffnessMediumLow
                 )
             )
@@ -354,88 +378,12 @@ fun KimonApp(
         appTheme = settingsState.appTheme,
         blackTheme = settingsState.amoledBlack
     ) {
-        Scaffold(
+        Surface(
             modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                AnimatedVisibility(
-                    visible = !isSettingsOpen,
-                    enter = slideInVertically(
-                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                        initialOffsetY = { it }
-                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                    exit = slideOutVertically(
-                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-                        targetOffsetY = { it }
-                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
-                ) {
-                    val navHaptic = LocalHapticFeedback.current
-                    NavigationBar {
-                        enabledTabs.forEachIndexed { index, tab ->
-                            // Per-tab bounce: quick squish then springy pop-back on tap
-                            val iconScale = remember(tab) { Animatable(1f) }
-                            NavigationBarItem(
-                                selected = mainTabPagerState.currentPage == index,
-                                onClick = {
-                                    navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    coroutineScope.launch {
-                                        iconScale.snapTo(0.8f)
-                                        iconScale.animateTo(
-                                            targetValue = 1f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            )
-                                        )
-                                    }
-                                    if (mainTabPagerState.currentPage != index) {
-                                        coroutineScope.launch {
-                                            mainTabPagerState.animateScrollToPage(
-                                                index,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                )
-                                            )
-                                        }
-                                    }
-                                },
-                                icon = {
-                                    Icon(
-                                        painter = painterResource(tab.iconRes),
-                                        contentDescription = stringResource(tab.titleRes),
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .graphicsLayer {
-                                                scaleX = iconScale.value
-                                                scaleY = iconScale.value
-                                            }
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = stringResource(tab.titleRes),
-                                        fontWeight = if (mainTabPagerState.currentPage == index) FontWeight.SemiBold else FontWeight.Normal
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-        ) { innerPadding ->
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = innerPadding.calculateBottomPadding())
+                modifier = Modifier.fillMaxSize()
             ) {
                 // 1. Persistent Main Content (Zero allocation / destruction when opening settings)
                 val mainContentScale by animateFloatAsState(
@@ -547,11 +495,12 @@ fun KimonApp(
                                 KimonTab.ANALYZE -> AnalyzeScreen(
                                     onNavigateToFocus = {
                                         val focusIndex = enabledTabs.indexOf(KimonTab.FOCUS).coerceAtLeast(0)
+                                        selectedTabIndex = focusIndex
                                         coroutineScope.launch {
                                             mainTabPagerState.animateScrollToPage(
                                                 focusIndex,
                                                 animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
                                                     stiffness = Spring.StiffnessMediumLow
                                                 )
                                             )
@@ -559,6 +508,171 @@ fun KimonApp(
                                     }
                                 )
                                 null -> {}
+                            }
+                        }
+                    }
+                }
+
+                // 1.5 Floating Material 3 Expressive Navigation Toolbar
+                if (!isSettingsOpen) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .height(88.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
+                                    )
+                                )
+                            )
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = !isSettingsOpen,
+                    enter = slideInVertically(
+                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        initialOffsetY = { it }
+                    ) + scaleIn(
+                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        initialScale = 0.88f
+                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    exit = slideOutVertically(
+                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        targetOffsetY = { it }
+                    ) + scaleOut(
+                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        targetScale = 0.88f
+                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(bottom = 14.dp)
+                ) {
+                    val navHaptic = LocalHapticFeedback.current
+                    HorizontalFloatingToolbar(
+                        expanded = true,
+                        colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+                        expandedShadowElevation = 6.dp
+                    ) {
+                        enabledTabs.forEachIndexed { index, tab ->
+                            val isSelected = selectedTabIndex == index
+                            val iconScale = remember(tab) { Animatable(1f) }
+                            val interactionSource = remember { MutableInteractionSource() }
+                            val isPressed by interactionSource.collectIsPressedAsState()
+                            val pillCorner by animateDpAsState(
+                                targetValue = if (isPressed) 14.dp else 24.dp,
+                                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                                label = "dockPillCorner"
+                            )
+                            val pillHorizontalPadding by animateDpAsState(
+                                targetValue = if (isSelected) 16.dp else 12.dp,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                ),
+                                label = "dockPillPadding"
+                            )
+                            val pillBg by animateColorAsState(
+                                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                label = "dockPillBg"
+                            )
+                            val pillContentColor by animateColorAsState(
+                                targetValue = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                },
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                label = "dockPillContent"
+                            )
+
+                            Surface(
+                                onClick = {
+                                    navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    coroutineScope.launch {
+                                        iconScale.snapTo(0.88f)
+                                        iconScale.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )
+                                        )
+                                    }
+                                    if (!isSelected) {
+                                        selectedTabIndex = index
+                                        coroutineScope.launch {
+                                            mainTabPagerState.animateScrollToPage(
+                                                index,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            )
+                                        }
+                                    }
+                                },
+                                interactionSource = interactionSource,
+                                shape = RoundedCornerShape(pillCorner),
+                                color = pillBg,
+                                contentColor = pillContentColor
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .height(44.dp)
+                                        .padding(horizontal = pillHorizontalPadding),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(tab.iconRes),
+                                        contentDescription = stringResource(tab.titleRes),
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .graphicsLayer {
+                                                scaleX = iconScale.value
+                                                scaleY = iconScale.value
+                                            }
+                                    )
+
+                                    AnimatedVisibility(
+                                        visible = isSelected,
+                                        enter = fadeIn(
+                                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()
+                                        ) + expandHorizontally(
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )
+                                        ),
+                                        exit = fadeOut(
+                                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()
+                                        ) + shrinkHorizontally(
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMedium
+                                            )
+                                        )
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Spacer(modifier = Modifier.width(7.dp))
+                                            Text(
+                                                text = stringResource(tab.titleRes),
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

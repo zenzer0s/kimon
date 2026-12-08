@@ -175,7 +175,7 @@ fun AnalyzeScreen(
                                             pagerState.animateScrollToPage(
                                                 index,
                                                 animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
                                                     stiffness = Spring.StiffnessMediumLow
                                                 )
                                             )
