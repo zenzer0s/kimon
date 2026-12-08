@@ -121,10 +121,12 @@ fun KimonApp(
 
     val pomodoroViewModel: PomodoroViewModel = viewModel(
         factory = PomodoroViewModel.Factory(
-            appContext = kimonApp.applicationContext,
             sessionRepository = kimonApp.sessionRepository,
             tagRepository = kimonApp.tagRepository,
-            userSettingsRepository = kimonApp.userSettingsRepository
+            settingsProvider = kimonApp.userSettingsRepository,
+            alarmController = kimonApp.pomodoroAlarmController,
+            dndController = kimonApp.dndController,
+            timerServiceController = kimonApp.timerServiceController
         )
     )
     val pomodoroUiState by pomodoroViewModel.uiState.collectAsStateWithLifecycle()
@@ -134,9 +136,7 @@ fun KimonApp(
         factory = SettingsViewModel.Factory(
             application = kimonApp,
             userSettingsRepository = kimonApp.userSettingsRepository,
-            sessionRepository = kimonApp.sessionRepository,
-            tagRepository = kimonApp.tagRepository,
-            taskRepository = kimonApp.taskRepository
+            sleepRepository = kimonApp.sleepRepository
         )
     )
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
@@ -162,8 +162,6 @@ fun KimonApp(
         }
     }
 
-    CustomColors.black = isDark && settingsState.amoledBlack
-
     val activity = context as? Activity
     DisposableEffect(settingsState.keepScreenOn, pomodoroUiState.timerStatus) {
         if (settingsState.keepScreenOn && pomodoroUiState.timerStatus == TimerStatus.RUNNING) {
@@ -181,7 +179,7 @@ fun KimonApp(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME || event == Lifecycle.Event.ON_START) {
-                pomodoroViewModel.syncWithWallClock(context)
+                pomodoroViewModel.syncWithWallClock()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -261,9 +259,6 @@ fun KimonApp(
     val currentSettings = rememberUpdatedState(settingsState)
     val settingsEntryProvider = remember {
         entryProvider<NavKey> {
-            entry<KimonNavKey.Focus> { Box(Modifier.fillMaxSize()) }
-            entry<KimonNavKey.Plan> { Box(Modifier.fillMaxSize()) }
-            entry<KimonNavKey.Analyze> { Box(Modifier.fillMaxSize()) }
             entry<KimonNavKey.SettingsMain> {
                 SettingsMainScreen(
                     state = currentSettings.value,
@@ -281,7 +276,6 @@ fun KimonApp(
                     onSetLongBreak = { settingsViewModel.setLongBreak(it) },
                     onSetSessionsBeforeLongBreak = { settingsViewModel.setSessionsBeforeLongBreak(it) },
                     onToggleLongBreakEnabled = { settingsViewModel.toggleLongBreakEnabled(it) },
-                    onSetDailyGoal = { settingsViewModel.setDailyGoal(it) },
                     onSetClockStyle = { settingsViewModel.setClockStyle(it) },
                     onToggleDialTickAnimation = { settingsViewModel.toggleDialTickAnimation(it) },
                     onToggleAutoStartBreaks = { settingsViewModel.toggleAutoStartBreaks(it) },
@@ -313,12 +307,10 @@ fun KimonApp(
             entry<KimonNavKey.SleepSettings> {
                 SleepSettingsScreen(
                     state = currentSettings.value,
-                    onToggleSleepMonitoring = { settingsViewModel.toggleSleepMonitoring(it) },
                     onToggleHealthConnectSync = { settingsViewModel.toggleHealthConnectSync(it) },
                     onSetSleepGoal = { settingsViewModel.setSleepGoal(it) },
-                    onToggleScheduledMode = { settingsViewModel.toggleSleepScheduledMode(it) },
-                    onSetBedtime = { h, m -> settingsViewModel.setTargetBedtime(h, m) },
-                    onSetWakeTime = { h, m -> settingsViewModel.setTargetWakeTime(h, m) },
+                    onSyncHealthConnect = { notify -> settingsViewModel.syncHealthConnectNow(notify) },
+                    events = settingsViewModel.events,
                     onBack = navigateBack
                 )
             }
@@ -477,16 +469,9 @@ fun KimonApp(
                     ) { page ->
                         when (enabledTabs.getOrNull(page)) {
                             KimonTab.SLEEP -> SleepScreen(
-                                showStepCounter = settingsState.stepCounterEnabled,
-                                onNavigateToSettings = {
-                                    settingsBackStack.add(KimonNavKey.SleepSettings)
-                                }
+                                showStepCounter = settingsState.stepCounterEnabled
                             )
-                            KimonTab.STEPS -> StepScreen(
-                                onNavigateToSettings = {
-                                    settingsBackStack.add(KimonNavKey.StepSettings)
-                                }
-                            )
+                            KimonTab.STEPS -> StepScreen()
                             KimonTab.PLAN -> PlanScreen()
                             KimonTab.FOCUS -> FocusScreen(
                                 remainingSeconds = pomodoroUiState.remainingSeconds,
@@ -498,9 +483,9 @@ fun KimonApp(
                                 onSelectTag = { tag -> pomodoroViewModel.selectTag(tag) },
                                 onCreateTag = { name, colorHex -> pomodoroViewModel.createTag(name, colorHex) },
                                 onDeleteTag = { tag -> pomodoroViewModel.deleteTag(tag) },
-                                onStart = { pomodoroViewModel.startTimer(context) },
-                                onPause = { pomodoroViewModel.pauseTimer(context) },
-                                onRestart = { pomodoroViewModel.stopTimer(context) }
+                                onStart = { pomodoroViewModel.startTimer() },
+                                onPause = { pomodoroViewModel.pauseTimer() },
+                                onRestart = { pomodoroViewModel.stopTimer() }
                             )
                             KimonTab.ANALYZE -> AnalyzeScreen(
                                 onNavigateToFocus = {

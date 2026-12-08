@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -79,7 +78,6 @@ fun TimerSettingsScreen(
     onSetLongBreak: (Int) -> Unit,
     onSetSessionsBeforeLongBreak: (Int) -> Unit,
     onToggleLongBreakEnabled: (Boolean) -> Unit,
-    onSetDailyGoal: (Int) -> Unit,
     onSetClockStyle: (String) -> Unit,
     onToggleDialTickAnimation: (Boolean) -> Unit,
     onToggleAutoStartBreaks: (Boolean) -> Unit,

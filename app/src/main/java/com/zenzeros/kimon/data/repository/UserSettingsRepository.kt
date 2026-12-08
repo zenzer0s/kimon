@@ -8,13 +8,14 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.zenzeros.kimon.service.pomodoro.PomodoroSettingsProvider
 import com.zenzeros.kimon.ui.theme.AppTheme
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "user_settings")
 
-class UserSettingsRepository(private val context: Context) {
+class UserSettingsRepository(private val context: Context) : PomodoroSettingsProvider {
 
     private object PreferencesKeys {
         // Timer Durations
@@ -65,23 +66,23 @@ class UserSettingsRepository(private val context: Context) {
     }
 
     // --- Flows ---
-    val workDurationMinutes: Flow<Int> = context.dataStore.data.map { prefs ->
+    override val workDurationMinutes: Flow<Int> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.WORK_DURATION_MINUTES] ?: 25
     }
 
-    val shortBreakMinutes: Flow<Int> = context.dataStore.data.map { prefs ->
+    override val shortBreakMinutes: Flow<Int> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.SHORT_BREAK_MINUTES] ?: 5
     }
 
-    val longBreakMinutes: Flow<Int> = context.dataStore.data.map { prefs ->
+    override val longBreakMinutes: Flow<Int> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.LONG_BREAK_MINUTES] ?: 15
     }
 
-    val sessionsBeforeLongBreak: Flow<Int> = context.dataStore.data.map { prefs ->
+    override val sessionsBeforeLongBreak: Flow<Int> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.SESSIONS_BEFORE_LONG_BREAK] ?: 4
     }
 
-    val longBreakEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    override val longBreakEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.LONG_BREAK_ENABLED] ?: true
     }
 
@@ -89,11 +90,11 @@ class UserSettingsRepository(private val context: Context) {
         prefs[PreferencesKeys.DAILY_GOAL_MINUTES] ?: 120
     }
 
-    val autoStartBreaks: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    override val autoStartBreaks: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.AUTO_START_BREAKS] ?: false
     }
 
-    val autoStartPomodoros: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    override val autoStartPomodoros: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.AUTO_START_POMODOROS] ?: false
     }
 
@@ -101,7 +102,7 @@ class UserSettingsRepository(private val context: Context) {
         prefs[PreferencesKeys.KEEP_SCREEN_ON] ?: false
     }
 
-    val dndEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    override val dndEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.DND_ENABLED] ?: false
     }
 
@@ -113,11 +114,11 @@ class UserSettingsRepository(private val context: Context) {
         prefs[PreferencesKeys.DIAL_TICK_ANIMATION] ?: false
     }
 
-    val soundEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    override val soundEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.SOUND_ENABLED] ?: true
     }
 
-    val vibrationEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    override val vibrationEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.VIBRATION_ENABLED] ?: true
     }
 
@@ -125,11 +126,11 @@ class UserSettingsRepository(private val context: Context) {
         prefs[PreferencesKeys.HEADPHONE_MODE] ?: prefs[PreferencesKeys.MEDIA_VOLUME_FOR_ALARM] ?: false
     }
 
-    val headphoneMode: Flow<Boolean> = context.dataStore.data.map { prefs ->
+    override val headphoneMode: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.HEADPHONE_MODE] ?: prefs[PreferencesKeys.MEDIA_VOLUME_FOR_ALARM] ?: false
     }
 
-    val alarmSoundUri: Flow<String> = context.dataStore.data.map { prefs ->
+    override val alarmSoundUri: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.ALARM_SOUND_URI] ?: ""
     }
 
@@ -357,5 +358,9 @@ class UserSettingsRepository(private val context: Context) {
 
     suspend fun clearAllSettings() {
         context.dataStore.edit { prefs -> prefs.clear() }
+    }
+
+    companion object {
+        const val ALARM_URI_SILENT = "SILENT"
     }
 }

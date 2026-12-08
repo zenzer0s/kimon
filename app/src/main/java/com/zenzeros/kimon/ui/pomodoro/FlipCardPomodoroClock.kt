@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import java.util.Locale
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -98,12 +99,13 @@ private fun FlipCardTile(
     LaunchedEffect(targetValue) {
         if (targetValue != previousValue) {
             val delta = kotlin.math.abs(targetValue - previousValue)
+            val isSingleTick = delta == 1 || (previousValue == 0 && targetValue == 59)
             displayTargetValue = targetValue
-            if (delta > 1) {
+            if (!isSingleTick) {
                 // Instant snap for resets and large adjustments
                 flipAnimation.snapTo(1f)
             } else {
-                // Smooth flip for active tick
+                // Smooth flip for active tick (including 00 -> 59 minute rollover)
                 flipAnimation.snapTo(0f)
                 flipAnimation.animateTo(
                     targetValue = 1f,
@@ -121,6 +123,16 @@ private fun FlipCardTile(
     val cardTextColor = MaterialTheme.colorScheme.onSurface
     val grooveColor = MaterialTheme.colorScheme.background
 
+    val textPaint = remember {
+        AndroidPaint().apply {
+            isAntiAlias = true
+            isSubpixelText = true
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = AndroidPaint.Align.CENTER
+        }
+    }
+    val clipPath = remember { Path() }
+
     Box(
         modifier = modifier
             .size(width = width, height = height),
@@ -136,7 +148,7 @@ private fun FlipCardTile(
 
             // Top Half (New Target Value)
             drawCardHalf(
-                text = String.format("%02d", displayTargetValue),
+                text = String.format(Locale.US, "%02d", displayTargetValue),
                 isTop = true,
                 width = w,
                 height = h,
@@ -145,12 +157,14 @@ private fun FlipCardTile(
                 grooveHeight = grooveH,
                 cardColor = cardBg,
                 textColor = cardTextColor,
-                shadowAlpha = 0f
+                shadowAlpha = 0f,
+                textPaint = textPaint,
+                clipPath = clipPath
             )
 
             // Bottom Half (Old Previous Value)
             drawCardHalf(
-                text = String.format("%02d", previousValue),
+                text = String.format(Locale.US, "%02d", previousValue),
                 isTop = false,
                 width = w,
                 height = h,
@@ -159,7 +173,9 @@ private fun FlipCardTile(
                 grooveHeight = grooveH,
                 cardColor = cardBg,
                 textColor = cardTextColor,
-                shadowAlpha = 0f
+                shadowAlpha = 0f,
+                textPaint = textPaint,
+                clipPath = clipPath
             )
         }
 
@@ -185,7 +201,7 @@ private fun FlipCardTile(
                 val grooveH = 3.dp.toPx()
 
                 drawCardHalf(
-                    text = String.format("%02d", previousValue),
+                    text = String.format(Locale.US, "%02d", previousValue),
                     isTop = true,
                     width = w,
                     height = h,
@@ -194,7 +210,9 @@ private fun FlipCardTile(
                     grooveHeight = grooveH,
                     cardColor = cardBg,
                     textColor = cardTextColor,
-                    shadowAlpha = shadowAlpha
+                    shadowAlpha = shadowAlpha,
+                    textPaint = textPaint,
+                    clipPath = clipPath
                 )
             }
         } else {
@@ -218,7 +236,7 @@ private fun FlipCardTile(
                 val grooveH = 3.dp.toPx()
 
                 drawCardHalf(
-                    text = String.format("%02d", displayTargetValue),
+                    text = String.format(Locale.US, "%02d", displayTargetValue),
                     isTop = false,
                     width = w,
                     height = h,
@@ -227,7 +245,9 @@ private fun FlipCardTile(
                     grooveHeight = grooveH,
                     cardColor = cardBg,
                     textColor = cardTextColor,
-                    shadowAlpha = shadowAlpha
+                    shadowAlpha = shadowAlpha,
+                    textPaint = textPaint,
+                    clipPath = clipPath
                 )
             }
         }
@@ -262,50 +282,45 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCardHalf(
     grooveHeight: Float,
     cardColor: Color,
     textColor: Color,
-    shadowAlpha: Float
+    shadowAlpha: Float,
+    textPaint: AndroidPaint,
+    clipPath: Path
 ) {
-    val path = Path().apply {
-        if (isTop) {
-            addRoundRect(
-                RoundRect(
-                    rect = Rect(0f, 0f, width, halfHeight - (grooveHeight / 2f)),
-                    topLeft = CornerRadius(cornerRadius, cornerRadius),
-                    topRight = CornerRadius(cornerRadius, cornerRadius),
-                    bottomLeft = CornerRadius.Zero,
-                    bottomRight = CornerRadius.Zero
-                )
+    clipPath.reset()
+    if (isTop) {
+        clipPath.addRoundRect(
+            RoundRect(
+                rect = Rect(0f, 0f, width, halfHeight - (grooveHeight / 2f)),
+                topLeft = CornerRadius(cornerRadius, cornerRadius),
+                topRight = CornerRadius(cornerRadius, cornerRadius),
+                bottomLeft = CornerRadius.Zero,
+                bottomRight = CornerRadius.Zero
             )
-        } else {
-            addRoundRect(
-                RoundRect(
-                    rect = Rect(0f, halfHeight + (grooveHeight / 2f), width, height),
-                    topLeft = CornerRadius.Zero,
-                    topRight = CornerRadius.Zero,
-                    bottomLeft = CornerRadius(cornerRadius, cornerRadius),
-                    bottomRight = CornerRadius(cornerRadius, cornerRadius)
-                )
+        )
+    } else {
+        clipPath.addRoundRect(
+            RoundRect(
+                rect = Rect(0f, halfHeight + (grooveHeight / 2f), width, height),
+                topLeft = CornerRadius.Zero,
+                topRight = CornerRadius.Zero,
+                bottomLeft = CornerRadius(cornerRadius, cornerRadius),
+                bottomRight = CornerRadius(cornerRadius, cornerRadius)
             )
-        }
+        )
     }
 
-    clipPath(path) {
+    clipPath(clipPath) {
         // Fill card background
         drawRect(color = cardColor)
 
         // Draw centered bold digit text across the full card
         val canvas = drawContext.canvas.nativeCanvas
-        val paint = AndroidPaint().apply {
-            isAntiAlias = true
-            isSubpixelText = true
-            color = textColor.toArgb()
-            textSize = height * 0.70f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = AndroidPaint.Align.CENTER
-        }
+        textPaint.color = textColor.toArgb()
+        textPaint.textSize = height * 0.70f
 
-        val fm = paint.fontMetrics
+        val fm = textPaint.fontMetrics
         val textCenterY = (height / 2f) - ((fm.descent + fm.ascent) / 2f)
-        canvas.drawText(text, width / 2f, textCenterY, paint)
+        canvas.drawText(text, width / 2f, textCenterY, textPaint)
 
         // Dynamic 3D lighting shadow
         if (shadowAlpha > 0f) {

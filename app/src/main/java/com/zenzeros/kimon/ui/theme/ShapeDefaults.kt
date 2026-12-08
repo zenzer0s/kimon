@@ -9,7 +9,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme.shapes
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.unit.dp
 
 object KimonShapeDefaults {
     val topListItemShape: RoundedCornerShape
@@ -57,6 +56,4 @@ object KimonShapeDefaults {
                 draggedShape = shapes.extraLargeIncreased
             )
         )
-
-    val PANE_MAX_WIDTH = 600.dp
 }

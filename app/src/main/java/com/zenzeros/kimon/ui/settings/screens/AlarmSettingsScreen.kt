@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenzeros.kimon.R
+import com.zenzeros.kimon.data.repository.UserSettingsRepository
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.settings.SettingsSwitchItem
 import com.zenzeros.kimon.ui.settings.SettingsUiState
@@ -87,12 +88,13 @@ fun AlarmSettingsScreen(
                 @Suppress("DEPRECATION")
                 result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
             }
+            val uriString = uri?.toString() ?: UserSettingsRepository.ALARM_URI_SILENT
             val title = if (uri != null) {
                 RingtoneManager.getRingtone(context, uri)?.getTitle(context) ?: "Custom Sound"
             } else {
                 "Silent"
             }
-            onSetAlarmSound(uri?.toString() ?: "", title)
+            onSetAlarmSound(uriString, title)
         }
     }
 
@@ -151,10 +153,10 @@ fun AlarmSettingsScreen(
                 shape = topListItemShape,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    val currentUri = if (state.alarmSoundUri.isNotEmpty()) {
-                        Uri.parse(state.alarmSoundUri)
-                    } else {
-                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    val currentUri = when {
+                        state.alarmSoundUri == UserSettingsRepository.ALARM_URI_SILENT -> null
+                        state.alarmSoundUri.isNotEmpty() -> Uri.parse(state.alarmSoundUri)
+                        else -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                     }
                     val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
                         putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_NOTIFICATION)
@@ -176,11 +178,7 @@ fun AlarmSettingsScreen(
                     description = R.string.settings_sound_enabled_desc,
                     onClick = onToggleSound
                 ),
-                shape = middleListItemShape,
-                onToggle = { enabled ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleSound(enabled)
-                }
+                shape = middleListItemShape
             )
 
             // 1.3 Vibration Switch Item
@@ -206,11 +204,7 @@ fun AlarmSettingsScreen(
                         }
                     }
                 ),
-                shape = bottomListItemShape,
-                onToggle = { enabled ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleVibration(enabled)
-                }
+                shape = bottomListItemShape
             )
 
             Spacer(Modifier.height(14.dp))
@@ -226,11 +220,7 @@ fun AlarmSettingsScreen(
                     description = R.string.settings_headphone_mode_desc,
                     onClick = onToggleMediaVolume
                 ),
-                shape = cardShape,
-                onToggle = { enabled ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onToggleMediaVolume(enabled)
-                }
+                shape = cardShape
             )
 
             Spacer(Modifier.height(28.dp))
@@ -302,8 +292,7 @@ private fun SettingsNavigationRow(
 @Composable
 private fun SettingsSwitchRow(
     item: SettingsSwitchItem,
-    shape: Shape,
-    onToggle: (Boolean) -> Unit
+    shape: Shape
 ) {
     val haptic = LocalHapticFeedback.current
     Surface(
@@ -313,7 +302,7 @@ private fun SettingsSwitchRow(
         onClick = {
             if (item.enabled) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onToggle(!item.checked)
+                item.onClick(!item.checked)
             }
         },
         modifier = Modifier.fillMaxWidth()

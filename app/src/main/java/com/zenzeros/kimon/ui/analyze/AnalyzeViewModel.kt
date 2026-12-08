@@ -18,7 +18,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
-import java.util.Calendar
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.TemporalAdjusters
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AnalyzeViewModel(
@@ -28,35 +31,30 @@ class AnalyzeViewModel(
     private val getYearStatsUseCase: GetYearStatsUseCase
 ) : ViewModel() {
 
-    // --- State Calendars ---
-    private val _overviewMonthCalendar = MutableStateFlow(Calendar.getInstance())
-    val overviewMonthCalendar: StateFlow<Calendar> = _overviewMonthCalendar.asStateFlow()
+    // --- State Dates ---
+    private val _overviewMonth = MutableStateFlow(YearMonth.now())
+    val overviewMonth: StateFlow<YearMonth> = _overviewMonth.asStateFlow()
 
-    private val _selectedDayCalendar = MutableStateFlow(Calendar.getInstance())
-    val selectedDayCalendar: StateFlow<Calendar> = _selectedDayCalendar.asStateFlow()
+    private val _selectedDay = MutableStateFlow(LocalDate.now())
+    val selectedDay: StateFlow<LocalDate> = _selectedDay.asStateFlow()
 
-    private val _selectedWeekStartCalendar = MutableStateFlow(
-        Calendar.getInstance().apply {
-            firstDayOfWeek = Calendar.MONDAY
-            set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-        }
-    )
-    val selectedWeekStartCalendar: StateFlow<Calendar> = _selectedWeekStartCalendar.asStateFlow()
+    private val _selectedWeekStart = MutableStateFlow(mondayOfWeek(LocalDate.now()))
+    val selectedWeekStart: StateFlow<LocalDate> = _selectedWeekStart.asStateFlow()
 
-    private val _selectedYear = MutableStateFlow(Calendar.getInstance().get(Calendar.YEAR))
+    private val _selectedYear = MutableStateFlow(LocalDate.now().year)
     val selectedYear: StateFlow<Int> = _selectedYear.asStateFlow()
 
     // --- Reactive Data Streams ---
-    val overviewStats: StateFlow<OverviewStats> = _overviewMonthCalendar
-        .flatMapLatest { cal -> getOverviewStatsUseCase(cal) }
+    val overviewStats: StateFlow<OverviewStats> = _overviewMonth
+        .flatMapLatest { month -> getOverviewStatsUseCase(month) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OverviewStats())
 
-    val dayStats: StateFlow<DayStats> = _selectedDayCalendar
-        .flatMapLatest { cal -> getDayStatsUseCase(cal) }
+    val dayStats: StateFlow<DayStats> = _selectedDay
+        .flatMapLatest { day -> getDayStatsUseCase(day) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DayStats())
 
-    val weekStats: StateFlow<WeekStats> = _selectedWeekStartCalendar
-        .flatMapLatest { cal -> getWeekStatsUseCase(cal) }
+    val weekStats: StateFlow<WeekStats> = _selectedWeekStart
+        .flatMapLatest { weekStart -> getWeekStatsUseCase(weekStart) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), WeekStats())
 
     val yearStats: StateFlow<YearStats> = _selectedYear
@@ -65,51 +63,36 @@ class AnalyzeViewModel(
 
     // --- Navigation Actions ---
     fun previousOverviewMonth() {
-        val newCal = _overviewMonthCalendar.value.clone() as Calendar
-        newCal.add(Calendar.MONTH, -1)
-        _overviewMonthCalendar.value = newCal
+        _overviewMonth.value = _overviewMonth.value.minusMonths(1)
     }
 
     fun nextOverviewMonth() {
-        val newCal = _overviewMonthCalendar.value.clone() as Calendar
-        newCal.add(Calendar.MONTH, 1)
-        val now = Calendar.getInstance()
-        val movedIntoFuture = newCal.get(Calendar.YEAR) > now.get(Calendar.YEAR) ||
-            (newCal.get(Calendar.YEAR) == now.get(Calendar.YEAR) &&
-                newCal.get(Calendar.MONTH) > now.get(Calendar.MONTH))
-        if (movedIntoFuture) return
-        _overviewMonthCalendar.value = newCal
+        val next = _overviewMonth.value.plusMonths(1)
+        if (!next.isAfter(YearMonth.now())) {
+            _overviewMonth.value = next
+        }
     }
 
     fun previousDay() {
-        val newCal = _selectedDayCalendar.value.clone() as Calendar
-        newCal.add(Calendar.DAY_OF_YEAR, -1)
-        _selectedDayCalendar.value = newCal
+        _selectedDay.value = _selectedDay.value.minusDays(1)
     }
 
     fun nextDay() {
-        val newCal = _selectedDayCalendar.value.clone() as Calendar
-        newCal.add(Calendar.DAY_OF_YEAR, 1)
-        val now = Calendar.getInstance()
-        val movedIntoFuture = newCal.get(Calendar.YEAR) > now.get(Calendar.YEAR) ||
-            (newCal.get(Calendar.YEAR) == now.get(Calendar.YEAR) &&
-                newCal.get(Calendar.DAY_OF_YEAR) > now.get(Calendar.DAY_OF_YEAR))
-        if (movedIntoFuture) return
-        _selectedDayCalendar.value = newCal
+        val next = _selectedDay.value.plusDays(1)
+        if (!next.isAfter(LocalDate.now())) {
+            _selectedDay.value = next
+        }
     }
 
     fun previousWeek() {
-        val newCal = _selectedWeekStartCalendar.value.clone() as Calendar
-        newCal.add(Calendar.DAY_OF_YEAR, -7)
-        _selectedWeekStartCalendar.value = newCal
+        _selectedWeekStart.value = _selectedWeekStart.value.minusWeeks(1)
     }
 
     fun nextWeek() {
-        val newCal = _selectedWeekStartCalendar.value.clone() as Calendar
-        newCal.add(Calendar.DAY_OF_YEAR, 7)
-        // Don't allow navigating to a week that starts in the future
-        if (newCal.timeInMillis > System.currentTimeMillis()) return
-        _selectedWeekStartCalendar.value = newCal
+        val next = _selectedWeekStart.value.plusWeeks(1)
+        if (!next.isAfter(mondayOfWeek(LocalDate.now()))) {
+            _selectedWeekStart.value = next
+        }
     }
 
     fun previousYear() {
@@ -117,11 +100,15 @@ class AnalyzeViewModel(
     }
 
     fun nextYear() {
-        if (_selectedYear.value >= Calendar.getInstance().get(Calendar.YEAR)) return
-        _selectedYear.value += 1
+        if (_selectedYear.value < LocalDate.now().year) {
+            _selectedYear.value += 1
+        }
     }
 
     companion object {
+        fun mondayOfWeek(date: LocalDate): LocalDate =
+            date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
         fun formatDuration(seconds: Long): String {
             val hours = seconds / 3600
             val minutes = (seconds % 3600) / 60

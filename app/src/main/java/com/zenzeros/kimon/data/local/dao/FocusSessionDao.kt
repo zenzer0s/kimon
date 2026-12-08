@@ -1,7 +1,6 @@
 package com.zenzeros.kimon.data.local.dao
 
 import androidx.room.Dao
-import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -18,9 +17,6 @@ interface FocusSessionDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(sessions: List<FocusSessionEntity>)
 
-    @Delete
-    suspend fun deleteSession(session: FocusSessionEntity)
-
     @Query("SELECT * FROM focus_sessions ORDER BY startTimeEpochMs DESC")
     fun getAllSessions(): Flow<List<FocusSessionEntity>>
 
@@ -33,15 +29,6 @@ interface FocusSessionDao {
 
     @Query("SELECT * FROM focus_sessions WHERE startTimeEpochMs >= :startTimeMs AND startTimeEpochMs <= :endTimeMs AND sessionType = 'POMODORO'")
     fun getFocusSessionsBetween(startTimeMs: Long, endTimeMs: Long): Flow<List<FocusSessionEntity>>
-
-    @Query("SELECT SUM(actualDurationSeconds) FROM focus_sessions WHERE sessionType = 'POMODORO'")
-    fun getTotalFocusTimeSeconds(): Flow<Long?>
-
-    @Query("SELECT COUNT(*) FROM focus_sessions WHERE sessionType = 'POMODORO'")
-    fun getTotalSessionsCount(): Flow<Int>
-
-    @Query("SELECT COUNT(DISTINCT (startTimeEpochMs / 86400000)) FROM focus_sessions WHERE sessionType = 'POMODORO'")
-    fun getDistinctFocusDaysCount(): Flow<Int>
 
     @Query("DELETE FROM focus_sessions")
     suspend fun deleteAllSessions()

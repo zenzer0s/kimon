@@ -5,7 +5,7 @@ import androidx.room.migration.Migration
 /**
  * Room migrations for [KimonDatabase].
  *
- * The database currently ships at version 5. **From version 5 onward, every
+ * The database currently ships at version 7. **From version 5 onward, every
  * schema change must add a [Migration] here and bump the `@Database` version**,
  * so a user's focus sessions, sleep sessions, tasks and tags survive an app
  * update. Do not rely on the destructive fallback for released versions.
@@ -27,5 +27,11 @@ object KimonMigrations {
         db.execSQL("ALTER TABLE tasks ADD COLUMN displayOrder INTEGER NOT NULL DEFAULT 0")
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_5_6)
+    private val MIGRATION_6_7 = Migration(6, 7) { db ->
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `step_records` (`dateString` TEXT NOT NULL, `steps` INTEGER NOT NULL, `updatedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`dateString`))"
+        )
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_5_6, MIGRATION_6_7)
 }

@@ -5,6 +5,7 @@ import android.net.Uri
 import com.zenzeros.kimon.data.local.KimonDatabase
 import com.zenzeros.kimon.data.local.entity.FocusSessionEntity
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
+import com.zenzeros.kimon.data.local.entity.StepRecordEntity
 import com.zenzeros.kimon.data.local.entity.TagEntity
 import com.zenzeros.kimon.data.local.entity.TaskEntity
 import com.zenzeros.kimon.data.repository.UserSettingsRepository
@@ -22,7 +23,8 @@ import java.io.OutputStreamWriter
 class BackupRepository(
     private val context: Context,
     private val database: KimonDatabase,
-    private val userSettingsRepository: UserSettingsRepository
+    private val userSettingsRepository: UserSettingsRepository,
+    private val stepCounterManager: com.zenzeros.kimon.service.step.StepCounterManager? = null
 ) {
     private val json = Json {
         prettyPrint = true
@@ -85,6 +87,14 @@ class BackupRepository(
             )
         }
 
+        val stepRecords = database.stepRecordDao().getAllRecordsList().map { entity ->
+            StepRecordBackup(
+                dateString = entity.dateString,
+                steps = entity.steps,
+                updatedAtEpochMs = entity.updatedAtEpochMs
+            )
+        }
+
         val settings = KimonSettingsBackup(
             workDurationMinutes = userSettingsRepository.workDurationMinutes.first(),
             shortBreakMinutes = userSettingsRepository.shortBreakMinutes.first(),
@@ -107,20 +117,30 @@ class BackupRepository(
             amoledBlack = userSettingsRepository.amoledBlack.first(),
             clockStyle = userSettingsRepository.clockStyle.first(),
             dialTickAnimation = userSettingsRepository.dialTickAnimation.first(),
+            longBreakEnabled = userSettingsRepository.longBreakEnabled.first(),
             sleepMonitoringEnabled = userSettingsRepository.sleepMonitoringEnabled.first(),
             healthConnectSyncEnabled = userSettingsRepository.healthConnectSyncEnabled.first(),
-            sleepGoalMinutes = userSettingsRepository.sleepGoalMinutes.first()
+            sleepGoalMinutes = userSettingsRepository.sleepGoalMinutes.first(),
+            stepCounterEnabled = userSettingsRepository.stepCounterEnabled.first(),
+            dailyStepGoal = userSettingsRepository.dailyStepGoal.first()
         )
+
+        val installedVersion = try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
+        } catch (_: Exception) {
+            "1.0"
+        }
 
         KimonBackup(
             version = 1,
-            appVersion = "1.0",
+            appVersion = installedVersion,
             backupDateEpochMs = System.currentTimeMillis(),
             settings = settings,
             tags = tags,
             focusSessions = focusSessions,
             tasks = tasks,
-            sleepSessions = sleepSessions
+            sleepSessions = sleepSessions,
+            stepRecords = stepRecords
         )
     }
 
@@ -153,35 +173,48 @@ class BackupRepository(
                 database.focusSessionDao().deleteAllSessions()
                 database.taskDao().deleteAllTasks()
                 database.sleepSessionDao().deleteAllSessions()
+                database.stepRecordDao().deleteAll()
                 database.tagDao().deleteAllTags()
             }
 
             // Restore tags
             val tagIdMap = mutableMapOf<Long, Long>()
-            val tagsToInsert = backup.tags.map { tagBackup ->
-                TagEntity(
-                    id = if (replaceExisting) tagBackup.id else 0,
-                    name = tagBackup.name,
-                    colorHex = tagBackup.colorHex,
-                    iconName = tagBackup.iconName,
-                    targetDailyMinutes = tagBackup.targetDailyMinutes,
-                    isArchived = tagBackup.isArchived,
-                    createdAtEpochMs = if (tagBackup.createdAtEpochMs > 0) tagBackup.createdAtEpochMs else System.currentTimeMillis()
-                )
-            }
             if (replaceExisting) {
+                val tagsToInsert = backup.tags.map { tagBackup ->
+                    TagEntity(
+                        id = tagBackup.id,
+                        name = tagBackup.name,
+                        colorHex = tagBackup.colorHex,
+                        iconName = tagBackup.iconName,
+                        targetDailyMinutes = tagBackup.targetDailyMinutes,
+                        isArchived = tagBackup.isArchived,
+                        createdAtEpochMs = if (tagBackup.createdAtEpochMs > 0) tagBackup.createdAtEpochMs else System.currentTimeMillis()
+                    )
+                }
                 database.tagDao().insertAll(tagsToInsert)
             } else {
-                tagsToInsert.forEach { tagEntity ->
-                    val originalId = tagEntity.id
+                backup.tags.forEach { tagBackup ->
+                    val tagEntity = TagEntity(
+                        id = 0,
+                        name = tagBackup.name,
+                        colorHex = tagBackup.colorHex,
+                        iconName = tagBackup.iconName,
+                        targetDailyMinutes = tagBackup.targetDailyMinutes,
+                        isArchived = tagBackup.isArchived,
+                        createdAtEpochMs = if (tagBackup.createdAtEpochMs > 0) tagBackup.createdAtEpochMs else System.currentTimeMillis()
+                    )
                     val newId = database.tagDao().insertTag(tagEntity)
-                    if (originalId > 0) tagIdMap[originalId] = newId
+                    if (tagBackup.id > 0) tagIdMap[tagBackup.id] = newId
                 }
             }
 
             // Restore focus sessions
             val focusSessionsToInsert = backup.focusSessions.map { sessionBackup ->
-                val mappedTagId = if (replaceExisting) sessionBackup.tagId else sessionBackup.tagId?.let { tagIdMap[it] ?: it }
+                val mappedTagId = if (replaceExisting) {
+                    sessionBackup.tagId
+                } else {
+                    sessionBackup.tagId?.let { tagIdMap[it] }
+                }
                 FocusSessionEntity(
                     id = if (replaceExisting) sessionBackup.id else 0,
                     tagId = mappedTagId,
@@ -227,7 +260,42 @@ class BackupRepository(
                 )
             }
             database.sleepSessionDao().insertAll(sleepSessionsToInsert)
+
+            // Restore step records
+            if (backup.stepRecords.isNotEmpty()) {
+                val stepRecordsToInsert = if (replaceExisting) {
+                    backup.stepRecords.map { stepBackup ->
+                        StepRecordEntity(
+                            dateString = stepBackup.dateString,
+                            steps = stepBackup.steps,
+                            updatedAtEpochMs = if (stepBackup.updatedAtEpochMs > 0) stepBackup.updatedAtEpochMs else System.currentTimeMillis()
+                        )
+                    }
+                } else {
+                    val existingByDate = database.stepRecordDao().getAllRecordsList().associateBy { it.dateString }
+                    backup.stepRecords.map { stepBackup ->
+                        val existing = existingByDate[stepBackup.dateString]
+                        StepRecordEntity(
+                            dateString = stepBackup.dateString,
+                            steps = maxOf(existing?.steps ?: 0, stepBackup.steps),
+                            updatedAtEpochMs = maxOf(
+                                existing?.updatedAtEpochMs ?: 0L,
+                                if (stepBackup.updatedAtEpochMs > 0) stepBackup.updatedAtEpochMs else System.currentTimeMillis()
+                            )
+                        )
+                    }
+                }
+                database.stepRecordDao().insertAll(stepRecordsToInsert)
+            }
             } // end withTransaction
+
+            val todayStr = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
+            val restoredTodaySteps = backup.stepRecords.firstOrNull { it.dateString == todayStr }?.steps
+            if (replaceExisting) {
+                stepCounterManager?.syncTodayFromRestoredSteps(restoredTodaySteps ?: 0, replaceExisting = true)
+            } else if (restoredTodaySteps != null) {
+                stepCounterManager?.syncTodayFromRestoredSteps(restoredTodaySteps, replaceExisting = false)
+            }
 
             // Restore user settings if present
             backup.settings?.let { s ->
@@ -255,10 +323,16 @@ class BackupRepository(
                 userSettingsRepository.setAmoledBlack(s.amoledBlack)
                 userSettingsRepository.setClockStyle(s.clockStyle)
                 userSettingsRepository.setDialTickAnimation(s.dialTickAnimation)
+                userSettingsRepository.setLongBreakEnabled(s.longBreakEnabled)
                 userSettingsRepository.setSleepMonitoringEnabled(s.sleepMonitoringEnabled)
                 userSettingsRepository.setHealthConnectSyncEnabled(s.healthConnectSyncEnabled)
                 userSettingsRepository.setSleepGoalMinutes(s.sleepGoalMinutes)
+                userSettingsRepository.setStepCounterEnabled(s.stepCounterEnabled)
+                userSettingsRepository.setDailyStepGoal(s.dailyStepGoal)
             }
+
+            com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider.updateAllWidgets(context)
+            com.zenzeros.kimon.widget.LastNightSleepWidgetProvider.updateAllWidgets(context)
 
             Result.success(
                 RestoreSummary(
@@ -266,6 +340,7 @@ class BackupRepository(
                     tagsRestored = backup.tags.size,
                     tasksRestored = backup.tasks.size,
                     sleepSessionsRestored = backup.sleepSessions.size,
+                    stepRecordsRestored = backup.stepRecords.size,
                     settingsRestored = backup.settings != null
                 )
             )
@@ -302,9 +377,15 @@ class BackupRepository(
                 database.focusSessionDao().deleteAllSessions()
                 database.taskDao().deleteAllTasks()
                 database.sleepSessionDao().deleteAllSessions()
+                database.stepRecordDao().deleteAll()
                 database.tagDao().deleteAllTags()
             }
             userSettingsRepository.clearAllSettings()
+            com.zenzeros.kimon.service.step.StepCounterService.stop(context)
+            stepCounterManager?.resetLocalTodayState()
+            (context.applicationContext as? com.zenzeros.kimon.KimonApplication)?.sleepMonitorManager?.stopSleepMonitoring()
+            com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider.updateAllWidgets(context)
+            com.zenzeros.kimon.widget.LastNightSleepWidgetProvider.updateAllWidgets(context)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)

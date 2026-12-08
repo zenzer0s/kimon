@@ -3,7 +3,6 @@
 package com.zenzeros.kimon.ui.step
 
 import android.Manifest
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -40,6 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +57,6 @@ import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.theme.CustomColors
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.cardShape
 import java.text.NumberFormat
-import java.util.Locale
 
 @Composable
 fun StepScreen(
@@ -67,7 +66,6 @@ fun StepScreen(
             userSettingsRepository = (LocalContext.current.applicationContext as KimonApplication).userSettingsRepository
         )
     ),
-    onNavigateToSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -99,9 +97,17 @@ fun StepCard(
         )
     ),
     shape: Shape = cardShape,
+    selectedDateString: String? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val historicalSteps by remember(selectedDateString) {
+        if (selectedDateString != null) {
+            viewModel.observeStepsForDate(selectedDateString)
+        } else {
+            kotlinx.coroutines.flow.flowOf(0)
+        }
+    }.collectAsStateWithLifecycle(initialValue = 0)
 
     val stepPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -120,14 +126,15 @@ fun StepCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val steps = state.todaySteps
+            val steps = if (selectedDateString != null) historicalSteps else state.todaySteps
             val goal = state.dailyGoal
             val goalPercentage = if (goal > 0) ((steps.toFloat() / goal.toFloat()) * 100).toInt() else 0
-            val formattedSteps = remember(steps) {
-                NumberFormat.getNumberInstance(Locale.getDefault()).format(steps)
+            val locale = LocalLocale.current.platformLocale
+            val formattedSteps = remember(steps, locale) {
+                NumberFormat.getNumberInstance(locale).format(steps)
             }
-            val formattedGoal = remember(goal) {
-                NumberFormat.getNumberInstance(Locale.getDefault()).format(goal)
+            val formattedGoal = remember(goal, locale) {
+                NumberFormat.getNumberInstance(locale).format(goal)
             }
 
             AnalyzeCardHeader(
@@ -200,11 +207,7 @@ fun StepCard(
 
                     FilledTonalButton(
                         onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                stepPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
-                            } else {
-                                viewModel.onPermissionResult(true)
-                            }
+                            stepPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
                         },
                         shape = CircleShape
                     ) {
@@ -311,8 +314,8 @@ fun StepCard(
                 Spacer(modifier = Modifier.height(2.dp))
 
                 // Segmented row for Distance and Calories
-                val distanceKm = state.distanceKm
-                val caloriesKcal = state.caloriesKcal
+                val distanceKm = com.zenzeros.kimon.service.step.StepCounterManager.calculateDistanceKm(steps)
+                val caloriesKcal = com.zenzeros.kimon.service.step.StepCounterManager.calculateCaloriesKcal(steps)
 
                 Row(
                     modifier = Modifier
@@ -330,7 +333,7 @@ fun StepCard(
                         iconBg = MaterialTheme.colorScheme.secondaryContainer,
                         valueColor = MaterialTheme.colorScheme.onSurface,
                         label = stringResource(R.string.label_distance),
-                        value = String.format(Locale.getDefault(), "%.2f km", distanceKm)
+                        value = String.format(locale, "%.2f km", distanceKm)
                     )
 
                     MetricTileCard(
@@ -343,7 +346,7 @@ fun StepCard(
                         iconBg = MaterialTheme.colorScheme.tertiaryContainer,
                         valueColor = MaterialTheme.colorScheme.onSurface,
                         label = stringResource(R.string.label_calories),
-                        value = String.format(Locale.getDefault(), "%d kcal", caloriesKcal)
+                        value = String.format(locale, "%d kcal", caloriesKcal)
                     )
                 }
             }

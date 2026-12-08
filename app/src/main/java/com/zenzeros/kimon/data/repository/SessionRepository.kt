@@ -15,11 +15,6 @@ class SessionRepository(
         return id
     }
 
-    suspend fun deleteSession(session: FocusSessionEntity) {
-        sessionDao.deleteSession(session)
-        context?.let { com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider.updateAllWidgets(it) }
-    }
-
     fun getAllSessions(): Flow<List<FocusSessionEntity>> = sessionDao.getAllSessions()
 
     fun getSessionsWithTagBetween(startTimeMs: Long, endTimeMs: Long): Flow<List<FocusSessionWithTag>> =
@@ -27,12 +22,6 @@ class SessionRepository(
 
     fun getFocusSessionsBetween(startTimeMs: Long, endTimeMs: Long): Flow<List<FocusSessionEntity>> =
         sessionDao.getFocusSessionsBetween(startTimeMs, endTimeMs)
-
-    fun getTotalFocusTimeSeconds(): Flow<Long?> = sessionDao.getTotalFocusTimeSeconds()
-
-    fun getTotalSessionsCount(): Flow<Int> = sessionDao.getTotalSessionsCount()
-
-    fun getDistinctFocusDaysCount(): Flow<Int> = sessionDao.getDistinctFocusDaysCount()
 
     suspend fun clearAllSessions() {
         sessionDao.deleteAllSessions()

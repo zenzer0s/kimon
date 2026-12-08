@@ -57,7 +57,7 @@ import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.theme.CustomColors
 import androidx.compose.runtime.Immutable
 import java.text.DateFormatSymbols
-import java.util.Calendar
+import java.time.LocalDate
 import java.util.Locale
 
 private val MONTH_PAIRS = listOf(
@@ -84,7 +84,7 @@ private data class MonthGridData(
 @Composable
 fun YearTab(
     stats: YearStats = YearStats(),
-    selectedYear: Int = Calendar.getInstance().get(Calendar.YEAR),
+    selectedYear: Int = LocalDate.now().year,
     onPreviousYear: () -> Unit = {},
     onNextYear: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -311,7 +311,7 @@ private fun YearlyHeatMapContent(
     year: Int,
     activeDaysSet: Set<String>
 ) {
-    val currentMonth = remember { Calendar.getInstance().get(Calendar.MONTH) }
+    val currentMonth = remember { LocalDate.now().monthValue - 1 }
     val initialPage = remember(currentMonth) { currentMonth / 2 }
 
     val pagerState = rememberPagerState(

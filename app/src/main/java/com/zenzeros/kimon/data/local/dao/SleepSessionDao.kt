@@ -32,9 +32,6 @@ interface SleepSessionDao {
     @Query("SELECT * FROM sleep_sessions ORDER BY startTimeEpochMs DESC LIMIT 1")
     fun getLatestSession(): Flow<SleepSessionEntity?>
 
-    @Query("SELECT * FROM sleep_sessions WHERE startTimeEpochMs >= :startTimeMs AND startTimeEpochMs <= :endTimeMs ORDER BY startTimeEpochMs ASC")
-    fun getSessionsBetween(startTimeMs: Long, endTimeMs: Long): Flow<List<SleepSessionEntity>>
-
     @Query("SELECT * FROM sleep_sessions WHERE syncedToHealthConnect = 0")
     suspend fun getUnsyncedSessions(): List<SleepSessionEntity>
 
@@ -43,12 +40,6 @@ interface SleepSessionDao {
 
     @Query("DELETE FROM sleep_sessions WHERE id NOT IN (SELECT MIN(id) FROM sleep_sessions GROUP BY startTimeEpochMs, endTimeEpochMs)")
     suspend fun removeDuplicateSessions()
-
-    @Query("SELECT AVG(durationMinutes) FROM sleep_sessions WHERE startTimeEpochMs >= :sinceEpochMs")
-    fun getAverageDurationMinutesSince(sinceEpochMs: Long): Flow<Double?>
-
-    @Query("SELECT COUNT(*) FROM sleep_sessions")
-    fun getTotalSessionsCount(): Flow<Int>
 
     @Query("DELETE FROM sleep_sessions")
     suspend fun deleteAllSessions()

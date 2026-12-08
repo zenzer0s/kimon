@@ -54,9 +54,9 @@ import com.zenzeros.kimon.ui.analyze.components.horizontalSegmentedShape
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.theme.CustomColors
 import androidx.compose.runtime.Immutable
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val ACTIVITY_LOG_WEEK_DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -72,14 +72,15 @@ private data class ActivityLogCell(
 @Composable
 fun OverviewTab(
     stats: OverviewStats = OverviewStats(),
-    calendarMonth: Calendar = remember { Calendar.getInstance() },
+    yearMonth: YearMonth = remember { YearMonth.now() },
     onPreviousMonth: () -> Unit = {},
     onNextMonth: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
-    val currentDate = remember {
-        SimpleDateFormat("MMM dd", Locale.getDefault()).format(Date()).uppercase()
+    val today = LocalDate.now()
+    val currentDate = remember(today) {
+        today.format(DateTimeFormatter.ofPattern("MMM dd", Locale.getDefault())).uppercase()
     }
 
     val totalSections = 4
@@ -224,7 +225,7 @@ fun OverviewTab(
         ) {
             ActivityLogContent(
                 stats = stats,
-                calendarMonth = calendarMonth,
+                yearMonth = yearMonth,
                 onPreviousMonth = onPreviousMonth,
                 onNextMonth = onNextMonth
             )
@@ -333,18 +334,17 @@ private fun LifetimeFocusContent(stats: OverviewStats) {
 @Composable
 private fun ActivityLogContent(
     stats: OverviewStats,
-    calendarMonth: Calendar,
+    yearMonth: YearMonth,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit
 ) {
-    val currentFormattedMonth = remember(calendarMonth.timeInMillis) {
-        SimpleDateFormat("MMM", Locale.getDefault()).format(calendarMonth.time).uppercase()
+    val currentFormattedMonth = remember(yearMonth) {
+        yearMonth.atDay(1).format(DateTimeFormatter.ofPattern("MMM", Locale.getDefault())).uppercase()
     }
 
-    val todayCalendar = remember { Calendar.getInstance() }
-    val todayDayOfMonth = todayCalendar.get(Calendar.DAY_OF_MONTH)
-    val isCurrentMonth = todayCalendar.get(Calendar.MONTH) == calendarMonth.get(Calendar.MONTH) &&
-            todayCalendar.get(Calendar.YEAR) == calendarMonth.get(Calendar.YEAR)
+    val today = LocalDate.now()
+    val todayDayOfMonth = today.dayOfMonth
+    val isCurrentMonth = YearMonth.from(today) == yearMonth
 
     Column(
         modifier = Modifier.padding(11.dp)
@@ -481,11 +481,9 @@ private fun ActivityLogContent(
         Spacer(modifier = Modifier.height(12.dp))
 
         // Precompute the entire 7x6 month grid once outside composition rendering
-        val gridRows = remember(calendarMonth.timeInMillis, stats.monthActiveDays, isCurrentMonth, todayDayOfMonth) {
-            val cal = calendarMonth.clone() as Calendar
-            cal.set(Calendar.DAY_OF_MONTH, 1)
-            val firstDayOfWeek = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
-            val maxDaysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val maxDaysInMonth = yearMonth.lengthOfMonth()
+        val gridRows = remember(yearMonth, stats.monthActiveDays, isCurrentMonth, todayDayOfMonth) {
+            val firstDayOfWeek = yearMonth.atDay(1).dayOfWeek.value - 1 // Monday = 0 ... Sunday = 6
 
             (0 until 7).map { row ->
                 (0 until 6).map { col ->
@@ -502,11 +500,6 @@ private fun ActivityLogContent(
                     }
                 }
             }
-        }
-
-        val maxDaysInMonth = remember(calendarMonth.timeInMillis) {
-            val cal = calendarMonth.clone() as Calendar
-            cal.getActualMaximum(Calendar.DAY_OF_MONTH)
         }
 
         val primaryColor = MaterialTheme.colorScheme.primary
@@ -559,12 +552,15 @@ private fun ActivityLogContent(
                                     .clip(ActivityDayShape)
                                     .then(
                                         when {
-                                            cell.isToday -> Modifier
-                                                .background(primaryContainerColor)
+                                            cell.isFocused && cell.isToday -> Modifier
+                                                .background(primaryColor)
                                                 .border(todayBorder, ActivityDayShape)
                                             cell.isFocused -> Modifier
                                                 .background(primaryColor)
                                                 .border(focusedBorder, ActivityDayShape)
+                                            cell.isToday -> Modifier
+                                                .background(primaryContainerColor)
+                                                .border(todayBorder, ActivityDayShape)
                                             else -> Modifier.background(surfaceContainerColor)
                                         }
                                     ),

@@ -13,12 +13,14 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.widget.RemoteViews
+import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.MainActivity
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.data.local.KimonDatabase
 import com.zenzeros.kimon.domain.usecase.CalculateStreaksUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.text.DateFormatSymbols
 import java.time.Instant
@@ -34,7 +36,7 @@ class FocusHeatmapWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        widgetScope(context).launch {
             try {
                 for (appWidgetId in appWidgetIds) {
                     updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
@@ -52,7 +54,7 @@ class FocusHeatmapWidgetProvider : AppWidgetProvider() {
             intent.action == Intent.ACTION_BOOT_COMPLETED
         ) {
             val pendingResult = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
+            widgetScope(context).launch {
                 try {
                     val appWidgetManager = AppWidgetManager.getInstance(context)
                     val thisWidget = ComponentName(context, FocusHeatmapWidgetProvider::class.java)
@@ -72,23 +74,17 @@ class FocusHeatmapWidgetProvider : AppWidgetProvider() {
         private val WEEK_DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
         private const val TOTAL_COLS = 10
 
+        private fun widgetScope(context: Context): CoroutineScope =
+            (context.applicationContext as? KimonApplication)?.applicationScope
+                ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
         fun updateAllWidgets(context: Context) {
-            CoroutineScope(Dispatchers.IO).launch {
+            widgetScope(context).launch {
                 val appWidgetManager = AppWidgetManager.getInstance(context)
                 val thisWidget = ComponentName(context, FocusHeatmapWidgetProvider::class.java)
                 for (appWidgetId in appWidgetManager.getAppWidgetIds(thisWidget)) {
                     updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
                 }
-            }
-        }
-
-        fun updateAppWidget(
-            context: Context,
-            appWidgetManager: AppWidgetManager,
-            appWidgetId: Int
-        ) {
-            CoroutineScope(Dispatchers.IO).launch {
-                updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
             }
         }
 
@@ -98,7 +94,8 @@ class FocusHeatmapWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val views = RemoteViews(context.packageName, R.layout.widget_focus_heatmap)
-            val database = KimonDatabase.getInstance(context)
+            val database = (context.applicationContext as? KimonApplication)?.database
+                ?: KimonDatabase.getInstance(context, widgetScope(context))
             val zone = ZoneId.systemDefault()
             val today = LocalDate.now(zone)
 

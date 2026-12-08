@@ -15,13 +15,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-val colorSchemes = listOf(
-    Color(0xfffeb4a7), Color(0xffffb3c0), Color(0xfffcaaff), Color(0xffb9c3ff),
-    Color(0xff62d3ff), Color(0xff44d9f1), Color(0xff52dbc9), Color(0xff78dd77),
-    Color(0xff9fd75c), Color(0xffc1d02d), Color(0xfffabd00), Color(0xffffb86e),
-    Color.White
-)
-
 @Composable
 fun KimonTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -32,10 +25,6 @@ fun KimonTheme(
     val context = LocalContext.current
     val isAmoled = blackTheme && darkTheme
     val isNothingOs = appTheme.isNothingOs
-
-    CustomColors.isDark = darkTheme
-    CustomColors.black = isAmoled
-    CustomColors.isNothingOs = isNothingOs
 
     val colorScheme: ColorScheme = when {
         appTheme.isDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
@@ -61,7 +50,12 @@ fun KimonTheme(
     }
 
     CompositionLocalProvider(
-        LocalAppFonts provides getAppFonts(isNothingOs = isNothingOs)
+        LocalAppFonts provides getAppFonts(isNothingOs = isNothingOs),
+        LocalKimonThemeConfig provides KimonThemeConfig(
+            isDark = darkTheme,
+            isAmoled = isAmoled,
+            isNothingOs = isNothingOs
+        )
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,

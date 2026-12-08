@@ -17,7 +17,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -60,6 +59,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -166,7 +166,7 @@ fun PlanScreen(
 
         val targetItem = layoutInfo.visibleItemsInfo.firstOrNull { item ->
             item.key != currentId &&
-                activeTasks.any { it.id == item.key } &&
+                currentTasks.any { it.id == item.key && !it.isCompleted } &&
                 draggedCenterY in (item.offset.toFloat()..(item.offset + item.size).toFloat())
         }
 
@@ -466,6 +466,11 @@ private fun SwipeToRevealTaskItem(
     val coroutineScope = rememberCoroutineScope()
     val isRevealed by remember { derivedStateOf { offsetX.value <= -maxOffsetPx * 0.7f } }
 
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDrag by rememberUpdatedState(onDrag)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val currentOnDragCancel by rememberUpdatedState(onDragCancel)
+
     LaunchedEffect(isDragging) {
         if (isDragging && offsetX.value != 0f) {
             offsetX.snapTo(0f)
@@ -575,12 +580,12 @@ private fun SwipeToRevealTaskItem(
                                 .size(36.dp)
                                 .pointerInput(task.id) {
                                     detectVerticalDragGestures(
-                                        onDragStart = { onDragStart() },
-                                        onDragEnd = { onDragEnd() },
-                                        onDragCancel = { onDragCancel() },
+                                        onDragStart = { currentOnDragStart() },
+                                        onDragEnd = { currentOnDragEnd() },
+                                        onDragCancel = { currentOnDragCancel() },
                                         onVerticalDrag = { change, dragAmount ->
                                             change.consume()
-                                            onDrag(dragAmount)
+                                            currentOnDrag(dragAmount)
                                         }
                                     )
                                 },

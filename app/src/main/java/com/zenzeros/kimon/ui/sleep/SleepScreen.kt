@@ -2,26 +2,8 @@
 
 package com.zenzeros.kimon.ui.sleep
 
-import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -32,18 +14,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,23 +29,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,7 +45,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.ui.analyze.components.AnalyzeCardHeader
-import com.zenzeros.kimon.ui.analyze.components.AnalyzeEmptyState
 import com.zenzeros.kimon.ui.analyze.components.AnalyzeNavigationHeader
 import com.zenzeros.kimon.ui.analyze.components.MetricTileCard
 import com.zenzeros.kimon.ui.analyze.components.horizontalSegmentedShape
@@ -85,10 +52,10 @@ import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.step.StepCard
 import com.zenzeros.kimon.ui.theme.CustomColors
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.cardShape
-import java.text.NumberFormat
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
@@ -100,39 +67,31 @@ fun SleepScreen(
         )
     ),
     showStepCounter: Boolean = false,
-    onNavigateToSettings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
 
-    val timeFormat = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
-    val dateFormat = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
+    val timeFormatter = remember { DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault()) }
+    val zone = remember { ZoneId.systemDefault() }
 
-    val selectedCalendar = remember(state.selectedDayEpochMs) {
-        Calendar.getInstance().apply {
-            val epoch = state.selectedDayEpochMs
-            if (epoch != null) {
-                timeInMillis = epoch
-            }
-        }
+    val today = LocalDate.now(zone)
+    val selectedDate = state.selectedDate ?: today
+    val isSelectedDayToday = selectedDate == today
+
+    val selectedDateString = remember(selectedDate, isSelectedDayToday) {
+        if (isSelectedDayToday) null
+        else selectedDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
     }
 
-    val isSelectedDayToday = remember(selectedCalendar.timeInMillis) {
-        val now = Calendar.getInstance()
-        now.get(Calendar.YEAR) == selectedCalendar.get(Calendar.YEAR) &&
-                now.get(Calendar.DAY_OF_YEAR) == selectedCalendar.get(Calendar.DAY_OF_YEAR)
-    }
-
-    val dayOfWeek = remember(selectedCalendar.timeInMillis, isSelectedDayToday) {
+    val dayOfWeek = remember(selectedDate, isSelectedDayToday) {
         if (isSelectedDayToday) "TODAY"
-        else SimpleDateFormat("EEE", Locale.getDefault()).format(selectedCalendar.time).uppercase()
+        else selectedDate.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).uppercase()
     }
 
-    val formattedDate = remember(selectedCalendar.timeInMillis) {
-        SimpleDateFormat("MM / dd", Locale.getDefault()).format(selectedCalendar.time)
+    val formattedDate = remember(selectedDate) {
+        selectedDate.format(DateTimeFormatter.ofPattern("MM / dd", Locale.getDefault()))
     }
 
     Column(
@@ -216,7 +175,7 @@ fun SleepScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     val activeSession = state.displayedSession
-                    val isDaySelected = state.selectedDayEpochMs != null
+                    val isDaySelected = state.selectedDate != null
                     val heroTitle = when {
                         state.selectedDayLabel != null -> "${state.selectedDayLabel} Sleep"
                         activeSession != null -> "Last Night's Sleep"
@@ -371,7 +330,7 @@ fun SleepScreen(
                                 iconBg = MaterialTheme.colorScheme.secondaryContainer,
                                 valueColor = MaterialTheme.colorScheme.onSurface,
                                 label = stringResource(R.string.sleep_bedtime),
-                                value = timeFormat.format(Date(startMs))
+                                value = Instant.ofEpochMilli(startMs).atZone(zone).format(timeFormatter)
                             )
 
                             MetricTileCard(
@@ -384,7 +343,7 @@ fun SleepScreen(
                                 iconBg = MaterialTheme.colorScheme.tertiaryContainer,
                                 valueColor = MaterialTheme.colorScheme.onSurface,
                                 label = stringResource(R.string.sleep_wake_up),
-                                value = timeFormat.format(Date(endMs))
+                                value = Instant.ofEpochMilli(endMs).atZone(zone).format(timeFormatter)
                             )
                         }
 
@@ -406,57 +365,13 @@ fun SleepScreen(
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
                             Text(
-                                text = if (isDaySelected) "Tap another day or the active day pill to reset" else "Select a day below to view past sleep",
+                                text = if (isDaySelected) "Tap another day or the active day pill to reset" else "Use the arrows above to view past sleep",
                                 style = MaterialTheme.typography.bodySmall.copy(
                                     fontSize = 12.sp
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
-
-                            val latest = state.latestSession
-                            if (latest != null && !isDaySelected) {
-                                val latestDateStr = remember(latest) {
-                                    SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date(latest.endTimeEpochMs))
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Surface(
-                                    onClick = {
-                                        val cal = Calendar.getInstance().apply {
-                                            timeInMillis = latest.endTimeEpochMs
-                                            set(Calendar.HOUR_OF_DAY, 0)
-                                            set(Calendar.MINUTE, 0)
-                                            set(Calendar.SECOND, 0)
-                                            set(Calendar.MILLISECOND, 0)
-                                        }
-                                        viewModel.selectDay(cal.timeInMillis)
-                                    },
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_moon),
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = "View latest sleep • $latestDateStr",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 12.sp
-                                            ),
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            }
                         }
                     }
                 }
@@ -464,7 +379,8 @@ fun SleepScreen(
 
             if (showStepCounter && stepCardShapes != null) {
                 StepCard(
-                    shape = stepCardShapes.shape
+                    shape = stepCardShapes.shape,
+                    selectedDateString = selectedDateString
                 )
             }
         }

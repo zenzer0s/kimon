@@ -22,6 +22,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.Locale
 
 class StepCounterService : Service() {
@@ -47,14 +51,12 @@ class StepCounterService : Service() {
                     initialNotification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
                 )
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            } else {
                 startForeground(
                     NOTIFICATION_ID,
                     initialNotification,
                     0
                 )
-            } else {
-                startForeground(NOTIFICATION_ID, initialNotification)
             }
         } catch (e: Exception) {
             stopSelf()
@@ -107,15 +109,10 @@ class StepCounterService : Service() {
     }
 
     private fun millisUntilNextMidnight(): Long {
-        val now = java.util.Calendar.getInstance()
-        val next = (now.clone() as java.util.Calendar).apply {
-            add(java.util.Calendar.DAY_OF_YEAR, 1)
-            set(java.util.Calendar.HOUR_OF_DAY, 0)
-            set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
-        }
-        return (next.timeInMillis - now.timeInMillis).coerceAtLeast(1_000L)
+        val zone = ZoneId.systemDefault()
+        val now = ZonedDateTime.now(zone)
+        val nextMidnight = LocalDate.now(zone).plusDays(1).atStartOfDay(zone)
+        return Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1_000L)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -144,25 +141,24 @@ class StepCounterService : Service() {
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.title_step_counter),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = getString(R.string.settings_step_sensor_desc)
-                setShowBadge(false)
-                enableVibration(false)
-                enableLights(false)
-            }
-            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            notificationManager?.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.title_step_counter),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = getString(R.string.settings_step_sensor_desc)
+            setShowBadge(false)
+            enableVibration(false)
+            enableLights(false)
         }
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        notificationManager?.createNotificationChannel(channel)
     }
 
     private fun buildNotification(steps: Int, goal: Int): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(MainActivity.EXTRA_NAVIGATE_TO, "steps")
         }
         val pendingIntent = PendingIntent.getActivity(
             this,
@@ -206,11 +202,7 @@ class StepCounterService : Service() {
         fun start(context: Context) {
             val intent = Intent(context, StepCounterService::class.java)
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
+                context.startForegroundService(intent)
             } catch (_: Exception) {}
         }
 

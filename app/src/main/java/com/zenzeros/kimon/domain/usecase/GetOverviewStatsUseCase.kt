@@ -4,44 +4,27 @@ import com.zenzeros.kimon.data.repository.SessionRepository
 import com.zenzeros.kimon.domain.model.OverviewStats
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 
 class GetOverviewStatsUseCase(
     private val sessionRepository: SessionRepository,
     private val calculateStreaksUseCase: CalculateStreaksUseCase = CalculateStreaksUseCase()
 ) {
-    operator fun invoke(targetMonthCalendar: Calendar): Flow<OverviewStats> {
-        val startOfMonth = targetMonthCalendar.clone() as Calendar
-        startOfMonth.set(Calendar.DAY_OF_MONTH, 1)
-        startOfMonth.set(Calendar.HOUR_OF_DAY, 0)
-        startOfMonth.set(Calendar.MINUTE, 0)
-        startOfMonth.set(Calendar.SECOND, 0)
-        startOfMonth.set(Calendar.MILLISECOND, 0)
+    operator fun invoke(targetMonth: YearMonth): Flow<OverviewStats> {
+        val zone = ZoneId.systemDefault()
+        val startOfMonth = targetMonth.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val endOfMonth = targetMonth.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
 
-        val endOfMonth = startOfMonth.clone() as Calendar
-        endOfMonth.set(Calendar.DAY_OF_MONTH, startOfMonth.getActualMaximum(Calendar.DAY_OF_MONTH))
-        endOfMonth.set(Calendar.HOUR_OF_DAY, 23)
-        endOfMonth.set(Calendar.MINUTE, 59)
-        endOfMonth.set(Calendar.SECOND, 59)
-        endOfMonth.set(Calendar.MILLISECOND, 999)
-
-        val todayStart = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-
-        val todayEnd = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 23)
-            set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59)
-            set(Calendar.MILLISECOND, 999)
-        }.timeInMillis
+        val today = LocalDate.now(zone)
+        val todayStart = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val todayEnd = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
 
         return combine(
             sessionRepository.getAllSessions(),
-            sessionRepository.getFocusSessionsBetween(startOfMonth.timeInMillis, endOfMonth.timeInMillis),
+            sessionRepository.getFocusSessionsBetween(startOfMonth, endOfMonth),
             sessionRepository.getFocusSessionsBetween(todayStart, todayEnd)
         ) { allSessions, monthSessions, todaySessions ->
             val streaks = calculateStreaksUseCase(allSessions)
@@ -50,18 +33,17 @@ class GetOverviewStatsUseCase(
             val todaySessionsCount = todaySessions.size
 
             val monthActiveDays = mutableSetOf<Int>()
-            val cal = Calendar.getInstance()
             var monthTotalFocusSecs = 0L
 
             for (session in monthSessions) {
                 if (session.actualDurationSeconds > 0) {
                     monthTotalFocusSecs += session.actualDurationSeconds
-                    cal.timeInMillis = session.startTimeEpochMs
-                    monthActiveDays.add(cal.get(Calendar.DAY_OF_MONTH))
+                    val dayOfMonth = Instant.ofEpochMilli(session.startTimeEpochMs).atZone(zone).dayOfMonth
+                    monthActiveDays.add(dayOfMonth)
                 }
             }
 
-            val totalDaysInMonth = startOfMonth.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val totalDaysInMonth = targetMonth.lengthOfMonth()
             val monthDaysFocused = monthActiveDays.size
             val monthAvgDailySecs = if (monthDaysFocused > 0) monthTotalFocusSecs / monthDaysFocused else 0L
 

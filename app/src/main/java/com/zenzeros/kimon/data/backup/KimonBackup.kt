@@ -11,7 +11,8 @@ data class KimonBackup(
     val tags: List<TagBackup> = emptyList(),
     val focusSessions: List<FocusSessionBackup> = emptyList(),
     val tasks: List<TaskBackup> = emptyList(),
-    val sleepSessions: List<SleepSessionBackup> = emptyList()
+    val sleepSessions: List<SleepSessionBackup> = emptyList(),
+    val stepRecords: List<StepRecordBackup> = emptyList()
 )
 
 @Serializable
@@ -37,9 +38,12 @@ data class KimonSettingsBackup(
     val amoledBlack: Boolean = false,
     val clockStyle: String = "DIAL",
     val dialTickAnimation: Boolean = false,
+    val longBreakEnabled: Boolean = true,
     val sleepMonitoringEnabled: Boolean = false,
     val healthConnectSyncEnabled: Boolean = false,
-    val sleepGoalMinutes: Int = 480
+    val sleepGoalMinutes: Int = 480,
+    val stepCounterEnabled: Boolean = true,
+    val dailyStepGoal: Int = 8000
 )
 
 @Serializable
@@ -92,10 +96,18 @@ data class SleepSessionBackup(
     val notes: String? = null
 )
 
+@Serializable
+data class StepRecordBackup(
+    val dateString: String,
+    val steps: Int,
+    val updatedAtEpochMs: Long = 0
+)
+
 data class RestoreSummary(
     val focusSessionsRestored: Int,
     val tagsRestored: Int,
     val tasksRestored: Int,
     val sleepSessionsRestored: Int,
+    val stepRecordsRestored: Int = 0,
     val settingsRestored: Boolean
 )

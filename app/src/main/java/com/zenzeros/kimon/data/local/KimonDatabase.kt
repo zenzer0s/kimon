@@ -7,19 +7,28 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.zenzeros.kimon.data.local.dao.FocusSessionDao
 import com.zenzeros.kimon.data.local.dao.SleepSessionDao
+import com.zenzeros.kimon.data.local.dao.StepRecordDao
 import com.zenzeros.kimon.data.local.dao.TagDao
 import com.zenzeros.kimon.data.local.dao.TaskDao
 import com.zenzeros.kimon.data.local.entity.FocusSessionEntity
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
+import com.zenzeros.kimon.data.local.entity.StepRecordEntity
 import com.zenzeros.kimon.data.local.entity.TagEntity
 import com.zenzeros.kimon.data.local.entity.TaskEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 @Database(
-    entities = [FocusSessionEntity::class, TagEntity::class, TaskEntity::class, SleepSessionEntity::class],
-    version = 6,
+    entities = [
+        FocusSessionEntity::class,
+        TagEntity::class,
+        TaskEntity::class,
+        SleepSessionEntity::class,
+        StepRecordEntity::class
+    ],
+    version = 7,
     exportSchema = true
 )
 abstract class KimonDatabase : RoomDatabase() {
@@ -28,12 +37,16 @@ abstract class KimonDatabase : RoomDatabase() {
     abstract fun tagDao(): TagDao
     abstract fun taskDao(): TaskDao
     abstract fun sleepSessionDao(): SleepSessionDao
+    abstract fun stepRecordDao(): StepRecordDao
 
     companion object {
         @Volatile
         private var INSTANCE: KimonDatabase? = null
 
-        fun getInstance(context: Context): KimonDatabase {
+        fun getInstance(
+            context: Context,
+            scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        ): KimonDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
@@ -43,13 +56,13 @@ abstract class KimonDatabase : RoomDatabase() {
                     .addMigrations(*KimonMigrations.ALL)
                     // Safety net only. Real migrations belong in KimonMigrations; adding a
                     // Migration(5,6) etc. there makes Room use it instead of wiping data.
-                    .fallbackToDestructiveMigration()
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             super.onCreate(db)
                             // Pre-populate with default tags
-                            CoroutineScope(Dispatchers.IO).launch {
-                                getInstance(context).tagDao().insertAll(
+                            scope.launch {
+                                getInstance(context, scope).tagDao().insertAll(
                                     listOf(
                                         TagEntity(name = "Study", colorHex = "#7C4DFF", iconName = "ic_sparkles"),
                                         TagEntity(name = "Work", colorHex = "#2979FF", iconName = "ic_briefcase"),
@@ -63,9 +76,9 @@ abstract class KimonDatabase : RoomDatabase() {
 
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)
-                            CoroutineScope(Dispatchers.IO).launch {
+                            scope.launch {
                                 try {
-                                    getInstance(context).sleepSessionDao().removeDuplicateSessions()
+                                    getInstance(context, scope).sleepSessionDao().removeDuplicateSessions()
                                 } catch (_: Exception) {}
                             }
                         }

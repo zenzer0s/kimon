@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -49,7 +50,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
-import com.zenzeros.kimon.service.step.StepCounterService
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.navigation.KimonNavKey
 import com.zenzeros.kimon.ui.settings.SettingsUiState
@@ -81,6 +81,7 @@ fun SettingsMainScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
     val kimonApp = remember { context.applicationContext as KimonApplication }
@@ -90,9 +91,7 @@ fun SettingsMainScreen(
     val sleepPermissionsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val activityRecognitionGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            permissions[Manifest.permission.ACTIVITY_RECOGNITION] == true
-        } else true
+        val activityRecognitionGranted = permissions[Manifest.permission.ACTIVITY_RECOGNITION] == true
 
         if (activityRecognitionGranted) {
             kimonApp.sleepMonitorManager.startSleepMonitoring(
@@ -114,9 +113,7 @@ fun SettingsMainScreen(
         if (target) {
             if (!kimonApp.sleepMonitorManager.hasPermission()) {
                 val permissions = buildList {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        add(Manifest.permission.ACTIVITY_RECOGNITION)
-                    }
+                    add(Manifest.permission.ACTIVITY_RECOGNITION)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         add(Manifest.permission.POST_NOTIFICATIONS)
                     }
@@ -125,12 +122,18 @@ fun SettingsMainScreen(
             } else {
                 kimonApp.sleepMonitorManager.startSleepMonitoring(
                     onSuccess = { onToggleSleepMonitoring(true) },
-                    onFailure = { onToggleSleepMonitoring(false) }
+                    onFailure = {
+                        Toast.makeText(context, "Failed to start Google Sleep API: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()
+                        onToggleSleepMonitoring(false)
+                    }
                 )
             }
         } else {
             kimonApp.sleepMonitorManager.stopSleepMonitoring(
-                onSuccess = { onToggleSleepMonitoring(false) }
+                onSuccess = { onToggleSleepMonitoring(false) },
+                onFailure = {
+                    Toast.makeText(context, "Failed to stop Google Sleep API: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()
+                }
             )
         }
     }
@@ -140,11 +143,9 @@ fun SettingsMainScreen(
     ) { isGranted ->
         if (isGranted) {
             onToggleStepCounter(true)
-            StepCounterService.start(context)
             Toast.makeText(context, "Step counter enabled", Toast.LENGTH_SHORT).show()
         } else {
             onToggleStepCounter(false)
-            StepCounterService.stop(context)
             Toast.makeText(context, "Activity recognition permission required to track steps", Toast.LENGTH_LONG).show()
         }
     }
@@ -152,24 +153,17 @@ fun SettingsMainScreen(
     val handleToggleStepCounter = {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (!isSensorAvailable) {
-            Toast.makeText(context, context.getString(R.string.step_sensor_unavailable), Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, resources.getString(R.string.step_sensor_unavailable), Toast.LENGTH_SHORT).show()
         } else {
             val target = !state.stepCounterEnabled
             if (target) {
                 if (!stepCounterManager.hasPermission()) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        stepPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
-                    } else {
-                        onToggleStepCounter(true)
-                        StepCounterService.start(context)
-                    }
+                    stepPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
                 } else {
                     onToggleStepCounter(true)
-                    StepCounterService.start(context)
                 }
             } else {
                 onToggleStepCounter(false)
-                StepCounterService.stop(context)
             }
         }
     }

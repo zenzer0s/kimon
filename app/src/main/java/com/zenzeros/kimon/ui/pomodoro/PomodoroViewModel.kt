@@ -1,18 +1,5 @@
 package com.zenzeros.kimon.ui.pomodoro
 
-import android.app.NotificationManager
-import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
-import android.media.MediaPlayer
-import android.media.RingtoneManager
-import android.net.Uri
-import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
-import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -20,10 +7,13 @@ import com.zenzeros.kimon.data.local.entity.FocusSessionEntity
 import com.zenzeros.kimon.data.local.entity.TagEntity
 import com.zenzeros.kimon.data.repository.SessionRepository
 import com.zenzeros.kimon.data.repository.TagRepository
-import com.zenzeros.kimon.data.repository.UserSettingsRepository
-import com.zenzeros.kimon.service.PomodoroTimerService
+import com.zenzeros.kimon.service.pomodoro.DndController
+import com.zenzeros.kimon.service.pomodoro.PomodoroAlarmController
+import com.zenzeros.kimon.service.pomodoro.PomodoroSettingsProvider
+import com.zenzeros.kimon.service.pomodoro.TimerServiceController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,10 +25,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class PomodoroViewModel(
-    private val appContext: Context,
     private val sessionRepository: SessionRepository,
     private val tagRepository: TagRepository,
-    private val userSettingsRepository: UserSettingsRepository
+    private val settingsProvider: PomodoroSettingsProvider,
+    private val alarmController: PomodoroAlarmController,
+    private val dndController: DndController,
+    private val timerServiceController: TimerServiceController,
+    private val clock: () -> Long = System::currentTimeMillis
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PomodoroUiState())
@@ -48,19 +41,22 @@ class PomodoroViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var timerJob: Job? = null
+    private var finishTransitionJob: Job? = null
     private var targetEndTimeMs: Long = 0L
     private var sessionStartTimeMs: Long = 0L
-    private var previousDndFilter: Int = NotificationManager.INTERRUPTION_FILTER_ALL
-    private var alarmPlayer: MediaPlayer? = null
-    private var alarmAutoStopJob: Job? = null
+
+    // Set synchronously the moment a timer starts, cleared synchronously on pause/stop.
+    // The actual filter change happens in a coroutine (needs a DataStore read), so the
+    // request flag guards against pausing before that coroutine runs and leaving DND stuck on.
+    @Volatile private var dndRequestedByTimer: Boolean = false
 
     init {
         viewModelScope.launch {
             combine(
-                userSettingsRepository.workDurationMinutes,
-                userSettingsRepository.shortBreakMinutes,
-                userSettingsRepository.longBreakMinutes,
-                userSettingsRepository.sessionsBeforeLongBreak
+                settingsProvider.workDurationMinutes,
+                settingsProvider.shortBreakMinutes,
+                settingsProvider.longBreakMinutes,
+                settingsProvider.sessionsBeforeLongBreak
             ) { work, sBreak, lBreak, totalSessions ->
                 listOf(work, sBreak, lBreak, totalSessions)
             }.collect { (work, sBreak, lBreak, totalSessions) ->
@@ -86,9 +82,6 @@ class PomodoroViewModel(
             }
         }
 
-        // If the service is still running after process death (e.g. user swiped the app
-        // away while the timer was active), rehydrate the ViewModel so the UI reflects the
-        // real remaining time instead of a fresh IDLE state.
         restoreFromService()
     }
 
@@ -97,42 +90,29 @@ class PomodoroViewModel(
      * long as the service process is alive — and reconnects the countdown coroutine.
      */
     private fun restoreFromService() {
-        val serviceState = PomodoroTimerService.timerState.value
-        val endTimeMs = PomodoroTimerService.activeTargetEndTimeMs
+        val serviceState = timerServiceController.currentState()
+        val endTimeMs = timerServiceController.activeTargetEndTimeMs()
         if (!serviceState.isRunning || endTimeMs <= 0L) return
 
-        val now = System.currentTimeMillis()
+        val now = clock()
         val remainingMs = endTimeMs - now
-        if (remainingMs <= 0L) return   // timer already finished while we were dead
+        if (remainingMs <= 0L) return
 
         targetEndTimeMs = endTimeMs
         sessionStartTimeMs = endTimeMs - (serviceState.totalSeconds * 1000L)
 
+        val restoredMode = PomodoroMode.entries.find { it.name == serviceState.modeName } ?: PomodoroMode.FOCUS
         val remaining = ((remainingMs + 999L) / 1000L).toInt()
         _uiState.update {
             it.copy(
+                currentMode = restoredMode,
                 timerStatus = TimerStatus.RUNNING,
                 remainingSeconds = remaining,
                 totalSeconds = serviceState.totalSeconds
             )
         }
 
-        // Restart the in-process countdown coroutine to keep the UI ticking.
-        timerJob?.cancel()
-        timerJob = viewModelScope.launch {
-            while (_uiState.value.timerStatus == TimerStatus.RUNNING) {
-                val newRemaining = ((targetEndTimeMs - System.currentTimeMillis() + 999L) / 1000L)
-                    .coerceAtLeast(0L).toInt()
-                if (_uiState.value.remainingSeconds != newRemaining) {
-                    _uiState.update { it.copy(remainingSeconds = newRemaining) }
-                }
-                if (newRemaining <= 0) break
-                delay((1000L - System.currentTimeMillis() % 1000L).coerceAtLeast(1L))
-            }
-            if (_uiState.value.remainingSeconds <= 0 && _uiState.value.timerStatus == TimerStatus.RUNNING) {
-                onTimerFinished()
-            }
-        }
+        launchCountdownLoop()
     }
 
     fun selectTag(tag: TagEntity?) {
@@ -156,277 +136,114 @@ class PomodoroViewModel(
         }
     }
 
-    fun setClockStyle(style: ClockStyle) {
-        _uiState.update { it.copy(clockStyle = style) }
-    }
-
-    fun setMode(mode: PomodoroMode, context: Context? = null) {
-        pauseTimer(context)
-        targetEndTimeMs = 0L
+    private fun applyDndIfEnabled() {
+        dndRequestedByTimer = true
         viewModelScope.launch {
-            val durationMinutes = when (mode) {
-                PomodoroMode.FOCUS -> userSettingsRepository.workDurationMinutes.first()
-                PomodoroMode.SHORT_BREAK -> userSettingsRepository.shortBreakMinutes.first()
-                PomodoroMode.LONG_BREAK -> userSettingsRepository.longBreakMinutes.first()
-            }
-            val durationSecs = durationMinutes * 60
-            _uiState.update {
-                it.copy(
-                    currentMode = mode,
-                    timerStatus = TimerStatus.IDLE,
-                    remainingSeconds = durationSecs,
-                    totalSeconds = durationSecs
-                )
+            val dndEnabled = settingsProvider.dndEnabled.first()
+            if (dndRequestedByTimer && dndEnabled && _uiState.value.currentMode == PomodoroMode.FOCUS) {
+                dndController.enableFocusDnd()
+            } else {
+                dndRequestedByTimer = false
             }
         }
     }
 
-    // Set synchronously the moment a timer starts, cleared synchronously on pause/stop.
-    // The actual filter change happens in a coroutine (needs a DataStore read), so the
-    // request flag guards against pausing before that coroutine runs and leaving DND stuck on.
-    @Volatile private var dndRequestedByTimer: Boolean = false
-    @Volatile private var dndFilterApplied: Boolean = false
-
-    private fun applyDndIfEnabled(context: Context?) {
-        val nm = (context ?: appContext).getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm.isNotificationPolicyAccessGranted) {
-            dndRequestedByTimer = true
-            viewModelScope.launch {
-                val dndEnabled = userSettingsRepository.dndEnabled.first()
-                if (dndRequestedByTimer && dndEnabled && _uiState.value.currentMode == PomodoroMode.FOCUS) {
-                    try {
-                        previousDndFilter = nm.currentInterruptionFilter
-                        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-                        dndFilterApplied = true
-                    } catch (e: Exception) {
-                        // Ignored
-                    }
-                } else {
-                    dndRequestedByTimer = false
-                }
-            }
-        }
-    }
-
-    private fun restoreDnd(context: Context?) {
+    private fun restoreDnd() {
         dndRequestedByTimer = false
-        val nm = (context ?: appContext).getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            ?: return
-        if (dndFilterApplied && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && nm.isNotificationPolicyAccessGranted) {
-            try {
-                nm.setInterruptionFilter(previousDndFilter)
-            } catch (e: Exception) {
-                // Ignored
-            }
-            dndFilterApplied = false
-        }
-    }
-
-    private fun stopAlarm() {
-        alarmAutoStopJob?.cancel()
-        alarmAutoStopJob = null
-        try {
-            alarmPlayer?.let { player ->
-                if (player.isPlaying) {
-                    player.stop()
-                }
-                player.reset()
-                player.release()
-            }
-        } catch (e: Exception) {
-            // Ignored
-        } finally {
-            alarmPlayer = null
-        }
+        dndController.restoreDnd()
     }
 
     private fun playAlarmAndVibration() {
-        val ctx = appContext
         viewModelScope.launch {
-            val sound = userSettingsRepository.soundEnabled.first()
-            val vibration = userSettingsRepository.vibrationEnabled.first()
-            val headphoneOnly = userSettingsRepository.headphoneMode.first()
-            val customSoundUri = userSettingsRepository.alarmSoundUri.first()
-
-            if (vibration) {
-                try {
-                    val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val manager = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                        manager?.defaultVibrator
-                    } else {
-                        @Suppress("DEPRECATION")
-                        ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                    }
-
-                    if (vibrator != null) {
-                        val audioAttributes = AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            vibrator.vibrate(
-                                VibrationEffect.createWaveform(
-                                    longArrayOf(0, 400, 200, 400),
-                                    -1
-                                ),
-                                audioAttributes
-                            )
-                        } else {
-                            @Suppress("DEPRECATION")
-                            vibrator.vibrate(longArrayOf(0, 400, 200, 400), -1)
-                        }
-                    }
-                } catch (e: Exception) {
-                    // Ignored
-                }
-            }
-
-            if (sound) {
-                try {
-                    stopAlarm()
-                    val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                    val isHeadphonesConnected = audioManager?.let { am ->
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            val devices = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                            devices.any {
-                                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-                            }
-                        } else {
-                            @Suppress("DEPRECATION")
-                            am.isWiredHeadsetOn || am.isBluetoothA2dpOn
-                        }
-                    } ?: false
-
-                    val usage = if (headphoneOnly && isHeadphonesConnected) {
-                        AudioAttributes.USAGE_MEDIA
-                    } else {
-                        AudioAttributes.USAGE_ALARM
-                    }
-
-                    val contentType = if (headphoneOnly && isHeadphonesConnected) {
-                        AudioAttributes.CONTENT_TYPE_MUSIC
-                    } else {
-                        AudioAttributes.CONTENT_TYPE_SONIFICATION
-                    }
-
-                    val alertUri = if (customSoundUri.isNotEmpty()) {
-                        Uri.parse(customSoundUri)
-                    } else {
-                        RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                            ?: Settings.System.DEFAULT_NOTIFICATION_URI
-                    }
-
-                    val player = MediaPlayer().apply {
-                        setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(usage)
-                                .setContentType(contentType)
-                                .build()
-                        )
-                        setDataSource(ctx, alertUri)
-                        isLooping = false
-                        setOnCompletionListener {
-                            stopAlarm()
-                        }
-                        setOnErrorListener { _, _, _ ->
-                            stopAlarm()
-                            true
-                        }
-                        // prepareAsync + start on the callback keeps prepare() off the main thread
-                        setOnPreparedListener { it.start() }
-                        prepareAsync()
-                    }
-                    alarmPlayer = player
-
-                    alarmAutoStopJob = viewModelScope.launch {
-                        delay(4000L)
-                        stopAlarm()
-                    }
-                } catch (e: Exception) {
-                    stopAlarm()
-                }
-            }
+            val sound = settingsProvider.soundEnabled.first()
+            val vibration = settingsProvider.vibrationEnabled.first()
+            val headphoneOnly = settingsProvider.headphoneMode.first()
+            val customSoundUri = settingsProvider.alarmSoundUri.first()
+            alarmController.playAlarmAndVibration(
+                sound = sound,
+                vibration = vibration,
+                headphoneOnly = headphoneOnly,
+                customSoundUri = customSoundUri
+            )
         }
     }
 
-    fun startTimer(context: Context? = null) {
-        stopAlarm()
+    fun startTimer() {
+        startTimerInternal(stopExistingAlarm = true)
+    }
+
+    private fun startTimerInternal(stopExistingAlarm: Boolean) {
+        if (stopExistingAlarm) {
+            alarmController.stopAlarm()
+        }
+        finishTransitionJob?.cancel()
+        finishTransitionJob = null
         if (_uiState.value.timerStatus == TimerStatus.RUNNING) return
 
         if (_uiState.value.timerStatus == TimerStatus.IDLE) {
-            sessionStartTimeMs = System.currentTimeMillis()
+            sessionStartTimeMs = clock()
         }
 
         val currentState = _uiState.value
-        targetEndTimeMs = System.currentTimeMillis() + (currentState.remainingSeconds * 1000L)
+        targetEndTimeMs = clock() + (currentState.remainingSeconds * 1000L)
         _uiState.update { it.copy(timerStatus = TimerStatus.RUNNING) }
 
-        applyDndIfEnabled(context)
+        applyDndIfEnabled()
 
-        context?.let { ctx ->
-            PomodoroTimerService.startTimer(
-                context = ctx,
-                totalSeconds = currentState.remainingSeconds,
-                modeLabel = currentState.currentMode.label
-            )
-        }
+        timerServiceController.start(
+            remainingSeconds = currentState.remainingSeconds,
+            totalSeconds = currentState.totalSeconds,
+            modeLabel = currentState.currentMode.label,
+            modeName = currentState.currentMode.name
+        )
 
+        launchCountdownLoop()
+    }
+
+    private fun launchCountdownLoop() {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
             while (_uiState.value.timerStatus == TimerStatus.RUNNING) {
-                val now = System.currentTimeMillis()
+                val now = clock()
                 val newRemaining = ((targetEndTimeMs - now + 999L) / 1000L).coerceAtLeast(0L).toInt()
                 if (_uiState.value.remainingSeconds != newRemaining) {
-                    _uiState.update {
-                        it.copy(remainingSeconds = newRemaining)
-                    }
+                    _uiState.update { it.copy(remainingSeconds = newRemaining) }
                 }
-                if (newRemaining <= 0) {
-                    break
-                }
-                // The displayed value only changes on a second boundary; sleep to the next
-                // one instead of polling 5x/second.
-                delay((1000L - System.currentTimeMillis() % 1000L).coerceAtLeast(1L))
+                if (newRemaining <= 0) break
+                delay((1000L - clock() % 1000L).coerceAtLeast(1L))
             }
 
             if (_uiState.value.remainingSeconds <= 0 && _uiState.value.timerStatus == TimerStatus.RUNNING) {
-                onTimerFinished(context)
+                onTimerFinished()
             }
         }
     }
 
-    fun pauseTimer(context: Context? = null) {
-        stopAlarm()
+    fun pauseTimer() {
+        alarmController.stopAlarm()
         timerJob?.cancel()
-        restoreDnd(context)
+        finishTransitionJob?.cancel()
+        finishTransitionJob = null
+        restoreDnd()
         if (targetEndTimeMs > 0L) {
-            val now = System.currentTimeMillis()
+            val now = clock()
             val newRemaining = ((targetEndTimeMs - now + 999L) / 1000L).coerceAtLeast(0L).toInt()
             _uiState.update { it.copy(timerStatus = TimerStatus.PAUSED, remainingSeconds = newRemaining) }
         } else {
             _uiState.update { it.copy(timerStatus = TimerStatus.PAUSED) }
         }
         targetEndTimeMs = 0L
-        context?.let { ctx ->
-            PomodoroTimerService.pauseTimer(ctx)
-        }
+        timerServiceController.pause()
     }
 
-    fun stopTimer(context: Context? = null) {
-        stopAlarm()
+    fun stopTimer() {
+        alarmController.stopAlarm()
         timerJob?.cancel()
+        finishTransitionJob?.cancel()
+        finishTransitionJob = null
         targetEndTimeMs = 0L
-        restoreDnd(context)
-        context?.let { ctx ->
-            PomodoroTimerService.stopTimer(ctx)
-        }
+        restoreDnd()
+        timerServiceController.stop()
 
         val currentState = _uiState.value
         val actualSeconds = (currentState.totalSeconds - currentState.remainingSeconds).coerceAtLeast(0)
@@ -435,7 +252,7 @@ class PomodoroViewModel(
         if (actualSeconds >= 30 && sessionStartTimeMs > 0) {
             saveSession(
                 startTimeMs = sessionStartTimeMs,
-                endTimeMs = System.currentTimeMillis(),
+                endTimeMs = clock(),
                 targetDurationSeconds = currentState.totalSeconds,
                 actualDurationSeconds = actualSeconds,
                 isCompleted = false
@@ -451,29 +268,31 @@ class PomodoroViewModel(
         }
     }
 
-    fun syncWithWallClock(context: Context? = null) {
+    fun syncWithWallClock() {
         if (_uiState.value.timerStatus == TimerStatus.RUNNING && targetEndTimeMs > 0L) {
-            val now = System.currentTimeMillis()
+            val now = clock()
             val newRemaining = ((targetEndTimeMs - now + 999L) / 1000L).coerceAtLeast(0L).toInt()
             if (_uiState.value.remainingSeconds != newRemaining) {
                 _uiState.update { it.copy(remainingSeconds = newRemaining) }
             }
             if (newRemaining <= 0) {
-                onTimerFinished(context)
+                onTimerFinished()
             }
         }
     }
 
-    private fun onTimerFinished(context: Context? = null) {
+    private fun onTimerFinished() {
         timerJob?.cancel()
+        finishTransitionJob?.cancel()
+        finishTransitionJob = null
         targetEndTimeMs = 0L
-        restoreDnd(context)
-        context?.let { ctx ->
-            PomodoroTimerService.stopTimer(ctx)
-        }
+        restoreDnd()
+        timerServiceController.stop()
 
         val currentState = _uiState.value
-        val endTime = System.currentTimeMillis()
+        val endTime = clock()
+
+        _uiState.update { it.copy(timerStatus = TimerStatus.IDLE) }
 
         saveSession(
             startTimeMs = sessionStartTimeMs.takeIf { it > 0 } ?: (endTime - currentState.totalSeconds * 1000L),
@@ -488,9 +307,9 @@ class PomodoroViewModel(
         playAlarmAndVibration()
 
         // Auto switch mode: FOCUS -> SHORT_BREAK (or LONG_BREAK)
-        viewModelScope.launch {
-            val sessionsBeforeLong = userSettingsRepository.sessionsBeforeLongBreak.first().coerceAtLeast(1)
-            val longBreakEnabled = userSettingsRepository.longBreakEnabled.first()
+        finishTransitionJob = viewModelScope.launch {
+            val sessionsBeforeLong = settingsProvider.sessionsBeforeLongBreak.first().coerceAtLeast(1)
+            val longBreakEnabled = settingsProvider.longBreakEnabled.first()
             val nextMode = when (currentState.currentMode) {
                 PomodoroMode.FOCUS -> {
                     val nextSessionIndex = currentState.currentSessionIndex + 1
@@ -504,11 +323,13 @@ class PomodoroViewModel(
             }
 
             val nextDurationMinutes = when (nextMode) {
-                PomodoroMode.FOCUS -> userSettingsRepository.workDurationMinutes.first()
-                PomodoroMode.SHORT_BREAK -> userSettingsRepository.shortBreakMinutes.first()
-                PomodoroMode.LONG_BREAK -> userSettingsRepository.longBreakMinutes.first()
+                PomodoroMode.FOCUS -> settingsProvider.workDurationMinutes.first()
+                PomodoroMode.SHORT_BREAK -> settingsProvider.shortBreakMinutes.first()
+                PomodoroMode.LONG_BREAK -> settingsProvider.longBreakMinutes.first()
             }
             val nextDurationSecs = nextDurationMinutes * 60
+
+            if (!isActive) return@launch
 
             _uiState.update {
                 it.copy(
@@ -520,14 +341,13 @@ class PomodoroViewModel(
                 )
             }
 
-            // Check auto-start settings and start next mode automatically
             val shouldAutoStart = when (nextMode) {
-                PomodoroMode.FOCUS -> userSettingsRepository.autoStartPomodoros.first()
-                PomodoroMode.SHORT_BREAK, PomodoroMode.LONG_BREAK -> userSettingsRepository.autoStartBreaks.first()
+                PomodoroMode.FOCUS -> settingsProvider.autoStartPomodoros.first()
+                PomodoroMode.SHORT_BREAK, PomodoroMode.LONG_BREAK -> settingsProvider.autoStartBreaks.first()
             }
 
-            if (shouldAutoStart) {
-                startTimer(context)
+            if (isActive && shouldAutoStart) {
+                startTimerInternal(stopExistingAlarm = false)
             }
         }
     }
@@ -561,25 +381,29 @@ class PomodoroViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
-        stopAlarm()
+        alarmController.stopAlarm()
         timerJob?.cancel()
+        finishTransitionJob?.cancel()
     }
 
     companion object {
         fun Factory(
-            appContext: Context,
             sessionRepository: SessionRepository,
             tagRepository: TagRepository,
-            userSettingsRepository: UserSettingsRepository
+            settingsProvider: PomodoroSettingsProvider,
+            alarmController: PomodoroAlarmController,
+            dndController: DndController,
+            timerServiceController: TimerServiceController
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return PomodoroViewModel(
-                    appContext,
-                    sessionRepository,
-                    tagRepository,
-                    userSettingsRepository
+                    sessionRepository = sessionRepository,
+                    tagRepository = tagRepository,
+                    settingsProvider = settingsProvider,
+                    alarmController = alarmController,
+                    dndController = dndController,
+                    timerServiceController = timerServiceController
                 ) as T
             }
         }

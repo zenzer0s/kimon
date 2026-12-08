@@ -2,22 +2,13 @@
 
 package com.zenzeros.kimon.ui.settings.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,44 +33,31 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.ContextCompat
 import androidx.health.connect.client.PermissionController
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
-import com.zenzeros.kimon.data.repository.UserSettingsRepository
 import com.zenzeros.kimon.service.health.HealthConnectManager
 import com.zenzeros.kimon.ui.components.bouncyScroll
+import com.zenzeros.kimon.ui.settings.SettingsUiEvent
 import com.zenzeros.kimon.ui.settings.SettingsUiState
 import com.zenzeros.kimon.ui.sleep.SleepViewModel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import com.zenzeros.kimon.ui.theme.CustomColors.cardBorder
 import com.zenzeros.kimon.ui.theme.CustomColors.cardContainerColor
 import com.zenzeros.kimon.ui.theme.CustomColors.listItemColors
@@ -89,36 +66,44 @@ import com.zenzeros.kimon.ui.theme.CustomColors.topBarColors
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.cardShape
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.segmentedListItemShapes
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
-import kotlinx.coroutines.launch
-import java.util.Locale
 
 @Composable
 fun SleepSettingsScreen(
     state: SettingsUiState,
-    onToggleSleepMonitoring: (Boolean) -> Unit,
     onToggleHealthConnectSync: (Boolean) -> Unit,
     onSetSleepGoal: (Int) -> Unit,
-    onToggleScheduledMode: (Boolean) -> Unit = {},
-    onSetBedtime: (Int, Int) -> Unit = { _, _ -> },
-    onSetWakeTime: (Int, Int) -> Unit = { _, _ -> },
+    onSyncHealthConnect: (Boolean) -> Unit = {},
+    events: Flow<SettingsUiEvent> = emptyFlow(),
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val kimonApp = context.applicationContext as KimonApplication
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
-    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(events) {
+        events.collect { event ->
+            when (event) {
+                is SettingsUiEvent.HealthConnectSyncCompleted -> {
+                    val message = if (event.synced) {
+                        resources.getString(R.string.settings_sync_success)
+                    } else {
+                        "Health Connect sync unavailable"
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     val healthConnectPermissionLauncher = rememberLauncherForActivityResult(
         contract = PermissionController.createRequestPermissionResultContract()
     ) { grantedPermissions ->
         if (grantedPermissions.containsAll(HealthConnectManager.PERMISSIONS)) {
             onToggleHealthConnectSync(true)
-            coroutineScope.launch {
-                kimonApp.sleepRepository.syncFromHealthConnect()
-                kimonApp.sleepRepository.syncUnsyncedToHealthConnect()
-            }
+            onSyncHealthConnect(false)
         } else {
             Toast.makeText(context, "Health Connect permissions were not fully granted", Toast.LENGTH_SHORT).show()
             onToggleHealthConnectSync(false)
@@ -371,11 +356,7 @@ fun SleepSettingsScreen(
                     Surface(
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            coroutineScope.launch {
-                                kimonApp.sleepRepository.syncFromHealthConnect()
-                                kimonApp.sleepRepository.syncUnsyncedToHealthConnect()
-                                Toast.makeText(context, context.getString(R.string.settings_sync_success), Toast.LENGTH_SHORT).show()
-                            }
+                            onSyncHealthConnect(true)
                         },
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,

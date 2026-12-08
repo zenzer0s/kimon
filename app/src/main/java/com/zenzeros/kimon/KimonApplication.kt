@@ -12,19 +12,28 @@ import com.zenzeros.kimon.domain.usecase.GetWeekStatsUseCase
 import com.zenzeros.kimon.domain.usecase.GetYearStatsUseCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class KimonApplication : Application() {
 
-    val database by lazy { KimonDatabase.getInstance(this) }
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val database by lazy { KimonDatabase.getInstance(this, applicationScope) }
     val sessionRepository by lazy { SessionRepository(database.focusSessionDao(), this) }
     val tagRepository by lazy { TagRepository(database.tagDao()) }
     val taskRepository by lazy { TaskRepository(database.taskDao()) }
     val userSettingsRepository by lazy { UserSettingsRepository(this) }
 
-    val sleepMonitorManager by lazy { com.zenzeros.kimon.service.sleep.SleepMonitorManager(this) }
-    val stepCounterManager by lazy { com.zenzeros.kimon.service.step.StepCounterManager(this) }
+    val sleepMonitorManager by lazy { com.zenzeros.kimon.service.sleep.SleepMonitorManager(this, applicationScope) }
+    val stepCounterManager by lazy {
+        com.zenzeros.kimon.service.step.StepCounterManager(
+            context = this,
+            stepRecordDao = database.stepRecordDao(),
+            scope = applicationScope
+        )
+    }
     val healthConnectManager by lazy { com.zenzeros.kimon.service.health.HealthConnectManager(this) }
     val sleepRepository by lazy {
         com.zenzeros.kimon.data.repository.SleepRepository(
@@ -39,9 +48,20 @@ class KimonApplication : Application() {
         com.zenzeros.kimon.data.backup.BackupRepository(
             context = this,
             database = database,
-            userSettingsRepository = userSettingsRepository
+            userSettingsRepository = userSettingsRepository,
+            stepCounterManager = stepCounterManager
         )
     }
+
+    val pomodoroAlarmController by lazy {
+        com.zenzeros.kimon.service.pomodoro.AndroidPomodoroAlarmController(
+            context = this,
+            scope = applicationScope,
+            silentUriSentinel = UserSettingsRepository.ALARM_URI_SILENT
+        )
+    }
+    val dndController by lazy { com.zenzeros.kimon.service.pomodoro.AndroidDndController(this) }
+    val timerServiceController by lazy { com.zenzeros.kimon.service.pomodoro.AndroidTimerServiceController(this) }
 
     val getOverviewStatsUseCase by lazy { GetOverviewStatsUseCase(sessionRepository) }
     val getDayStatsUseCase by lazy { GetDayStatsUseCase(sessionRepository) }
@@ -50,7 +70,7 @@ class KimonApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+        applicationScope.launch {
             try {
                 if (userSettingsRepository.sleepMonitoringEnabled.first() && sleepMonitorManager.hasPermission()) {
                     sleepMonitorManager.startSleepMonitoring()

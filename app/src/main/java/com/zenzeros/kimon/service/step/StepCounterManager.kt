@@ -7,17 +7,26 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
 import androidx.core.content.ContextCompat
+import com.zenzeros.kimon.data.local.dao.StepRecordDao
+import com.zenzeros.kimon.data.local.entity.StepRecordEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
-class StepCounterManager(val context: Context) : SensorEventListener {
+class StepCounterManager(
+    val context: Context,
+    private val stepRecordDao: StepRecordDao? = null,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+) : SensorEventListener {
 
     private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
     private val stepCounterSensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
@@ -33,6 +42,7 @@ class StepCounterManager(val context: Context) : SensorEventListener {
 
     init {
         loadSavedTodaySteps()
+        migrateLegacyHistoryToRoomIfNeeded()
     }
 
     fun isSensorAvailable(): Boolean = activeSensor != null
@@ -40,32 +50,24 @@ class StepCounterManager(val context: Context) : SensorEventListener {
     fun getSensorName(): String = activeSensor?.name ?: "Hardware Pedometer"
 
     fun hasPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACTIVITY_RECOGNITION
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACTIVITY_RECOGNITION
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     fun startListening() {
         loadSavedTodaySteps()
         pruneOldHistoryIfDue()
         if (isListening || activeSensor == null || !hasPermission()) return
-        val registered = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-            sensorManager?.registerListener(
-                this,
-                activeSensor,
-                SensorManager.SENSOR_DELAY_NORMAL,
-                // 5 min batching: hardware buffers step events and wakes the AP at most
-                // once per 5 min while walking; zero wakeups while the device is idle.
-                300_000_000
-            ) ?: false
-        } else {
-            sensorManager?.registerListener(this, activeSensor, SensorManager.SENSOR_DELAY_NORMAL) ?: false
-        }
+        val registered = sensorManager?.registerListener(
+            this,
+            activeSensor,
+            SensorManager.SENSOR_DELAY_NORMAL,
+            // 5 min batching: hardware buffers step events and wakes the AP at most
+            // once per 5 min while walking; zero wakeups while the device is idle.
+            300_000_000
+        ) ?: false
         isListening = registered
     }
 
@@ -132,11 +134,11 @@ class StepCounterManager(val context: Context) : SensorEventListener {
         prefs.edit()
             .putLong(KEY_LAST_RAW_STEPS, rawSteps)
             .putInt(KEY_TODAY_STEPS, todayStepsCount)
-            .putInt(historyKey(today), todayStepsCount)
             .putString(KEY_LAST_STEP_DATE, today)
             .apply()
 
         _todaySteps.value = todayStepsCount
+        persistTodayStepsToRoom(today, todayStepsCount)
     }
 
     private fun handleStepDetectorEvent() {
@@ -148,31 +150,88 @@ class StepCounterManager(val context: Context) : SensorEventListener {
 
         prefs.edit()
             .putInt(KEY_TODAY_STEPS, todayStepsCount)
-            .putInt(historyKey(today), todayStepsCount)
             .putString(KEY_LAST_STEP_DATE, today)
             .apply()
 
         _todaySteps.value = todayStepsCount
+        persistTodayStepsToRoom(today, todayStepsCount)
     }
 
-    private fun getTodayDateString(): String {
-        return SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+    fun resetLocalTodayState() {
+        prefs.edit()
+            .remove(KEY_TODAY_STEPS)
+            .remove(KEY_LAST_STEP_DATE)
+            .remove(KEY_LAST_RAW_STEPS)
+            .apply()
+        _todaySteps.value = 0
     }
 
-    /** Step total for a given "yyyy-MM-dd" date. Today comes from the live counter; past
-     *  days are read from the persisted daily history (0 if that day was never tracked). */
-    fun getStepsForDate(dateString: String): Int {
-        return if (dateString == getTodayDateString()) {
-            _todaySteps.value
+    fun syncTodayFromRestoredSteps(steps: Int, replaceExisting: Boolean) {
+        val today = getTodayDateString()
+        val sanitized = steps.coerceAtLeast(0)
+        val targetSteps = if (replaceExisting) {
+            sanitized
         } else {
-            prefs.getInt(historyKey(dateString), 0)
+            maxOf(_todaySteps.value, sanitized)
+        }
+        prefs.edit()
+            .putInt(KEY_TODAY_STEPS, targetSteps)
+            .putString(KEY_LAST_STEP_DATE, today)
+            .remove(KEY_LAST_RAW_STEPS)
+            .apply()
+        _todaySteps.value = targetSteps
+    }
+
+    private fun persistTodayStepsToRoom(dateString: String, steps: Int) {
+        val dao = stepRecordDao ?: return
+        scope.launch {
+            try {
+                dao.upsert(StepRecordEntity(dateString = dateString, steps = steps))
+            } catch (_: Exception) {}
         }
     }
 
-    private fun historyKey(dateString: String): String = "$KEY_HISTORY_PREFIX$dateString"
+    private fun getTodayDateString(): String {
+        return LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+    }
 
-    /** [pruneOldHistory] is cheap but iterates every pref key; startListening() runs on
-     *  every service (re)start and onTaskRemoved, so gate it to once per 24h. */
+    /**
+     * Reactive step total for a given "yyyy-MM-dd" date. Today comes from the live counter;
+     * past days are observed from Room `step_records`.
+     */
+    fun observeStepsForDate(dateString: String): Flow<Int> {
+        return if (dateString == getTodayDateString()) {
+            todaySteps
+        } else {
+            stepRecordDao?.observeStepsForDate(dateString)?.map { it ?: 0 } ?: MutableStateFlow(0)
+        }
+    }
+
+    private fun migrateLegacyHistoryToRoomIfNeeded() {
+        val dao = stepRecordDao ?: return
+        if (prefs.getBoolean(KEY_HIST_MIGRATED_TO_ROOM, false)) return
+        scope.launch {
+            try {
+                val records = mutableListOf<StepRecordEntity>()
+                val editor = prefs.edit()
+                for ((key, value) in prefs.all.toMap()) {
+                    if (!key.startsWith(KEY_HISTORY_PREFIX)) continue
+                    val dateStr = key.removePrefix(KEY_HISTORY_PREFIX)
+                    val steps = (value as? Number)?.toInt() ?: continue
+                    records.add(StepRecordEntity(dateString = dateStr, steps = steps))
+                    editor.remove(key)
+                }
+                if (records.isNotEmpty()) {
+                    dao.insertAllIgnore(records)
+                }
+                editor.putBoolean(KEY_HIST_MIGRATED_TO_ROOM, true).apply()
+            } catch (_: Exception) {
+                // Retry on next launch
+            }
+        }
+    }
+
+    /** [pruneOldHistory] is cheap but runs on service (re)start; gate it to once per 24h. */
     private fun pruneOldHistoryIfDue() {
         val now = System.currentTimeMillis()
         val last = prefs.getLong(KEY_LAST_PRUNE, 0L)
@@ -182,28 +241,15 @@ class StepCounterManager(val context: Context) : SensorEventListener {
     }
 
     private fun pruneOldHistory() {
-        try {
-            val cutoff = Calendar.getInstance().apply {
-                add(Calendar.DAY_OF_YEAR, -HISTORY_RETENTION_DAYS)
-            }.time
-            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-            val editor = prefs.edit()
-            var changed = false
-            for (key in prefs.all.keys.toList()) {
-                if (!key.startsWith(KEY_HISTORY_PREFIX)) continue
-                val parsed = try {
-                    fmt.parse(key.removePrefix(KEY_HISTORY_PREFIX))
-                } catch (_: Exception) {
-                    null
-                }
-                if (parsed == null || parsed.before(cutoff)) {
-                    editor.remove(key)
-                    changed = true
-                }
+        val dao = stepRecordDao ?: return
+        scope.launch {
+            try {
+                val cutoff = LocalDate.now().minusDays(HISTORY_RETENTION_DAYS.toLong())
+                    .format(DateTimeFormatter.ISO_LOCAL_DATE)
+                dao.pruneOlderThan(cutoff)
+            } catch (_: Exception) {
+                // Non-critical housekeeping
             }
-            if (changed) editor.apply()
-        } catch (_: Exception) {
-            // Non-critical housekeeping
         }
     }
 
@@ -212,8 +258,9 @@ class StepCounterManager(val context: Context) : SensorEventListener {
         private const val KEY_LAST_RAW_STEPS = "step_last_raw"
         private const val KEY_TODAY_STEPS = "step_today_steps"
         private const val KEY_HISTORY_PREFIX = "step_hist_"
+        private const val KEY_HIST_MIGRATED_TO_ROOM = "step_hist_migrated_to_room"
         private const val KEY_LAST_PRUNE = "step_last_prune"
-        private const val HISTORY_RETENTION_DAYS = 35
+        private const val HISTORY_RETENTION_DAYS = 365
 
         fun calculateDistanceKm(steps: Int): Float = steps * 0.00076f
         fun calculateCaloriesKcal(steps: Int): Int = (steps * 0.04f).toInt()

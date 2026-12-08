@@ -10,13 +10,16 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.ActivityRecognition
 import com.google.android.gms.location.SleepSegmentRequest
-import com.zenzeros.kimon.KimonApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-class SleepMonitorManager(private val context: Context) {
+class SleepMonitorManager(
+    private val context: Context,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+) {
 
     companion object {
         private const val TAG = "SleepMonitorManager"
@@ -24,25 +27,10 @@ class SleepMonitorManager(private val context: Context) {
     }
 
     fun hasPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACTIVITY_RECOGNITION
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
-
-    fun hasNotificationPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACTIVITY_RECOGNITION
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun getSleepPendingIntent(): PendingIntent {
@@ -58,13 +46,12 @@ class SleepMonitorManager(private val context: Context) {
     // requestSleepSegmentUpdates is guarded by the hasPermission() check below.
     @android.annotation.SuppressLint("MissingPermission")
     fun startSleepMonitoring(onSuccess: () -> Unit = {}, onFailure: (Exception) -> Unit = {}) {
-        val app = context.applicationContext as? KimonApplication
-        CoroutineScope(Dispatchers.IO).launch {
+        scope.launch {
             try {
                 if (!hasPermission()) {
                     val err = SecurityException("Missing ACTIVITY_RECOGNITION permission")
                     Log.e(TAG, "[SleepMonitorManager] Cannot start Google Sleep API: $err")
-                    onFailure(err)
+                    withContext(Dispatchers.Main) { onFailure(err) }
                     return@launch
                 }
 
@@ -76,9 +63,6 @@ class SleepMonitorManager(private val context: Context) {
                 client.requestSleepSegmentUpdates(pendingIntent, request)
                     .addOnSuccessListener {
                         Log.i(TAG, "[SleepMonitorManager] Google Play Services Sleep API successfully registered!")
-                        CoroutineScope(Dispatchers.IO).launch {
-                            app?.userSettingsRepository?.setSleepMonitoringEnabled(true)
-                        }
                         onSuccess()
                     }
                     .addOnFailureListener { e ->
@@ -87,14 +71,13 @@ class SleepMonitorManager(private val context: Context) {
                     }
             } catch (e: Exception) {
                 Log.e(TAG, "[SleepMonitorManager] Error starting sleep monitoring", e)
-                onFailure(e)
+                withContext(Dispatchers.Main) { onFailure(e) }
             }
         }
     }
 
     fun stopSleepMonitoring(onSuccess: () -> Unit = {}, onFailure: (Exception) -> Unit = {}) {
-        val app = context.applicationContext as? KimonApplication
-        CoroutineScope(Dispatchers.IO).launch {
+        scope.launch {
             try {
                 Log.i(TAG, "[SleepMonitorManager] Removing Google Play Services Sleep API updates...")
                 val pendingIntent = getSleepPendingIntent()
@@ -103,9 +86,6 @@ class SleepMonitorManager(private val context: Context) {
                 client.removeSleepSegmentUpdates(pendingIntent)
                     .addOnSuccessListener {
                         Log.i(TAG, "[SleepMonitorManager] Google Sleep API updates successfully removed.")
-                        CoroutineScope(Dispatchers.IO).launch {
-                            app?.userSettingsRepository?.setSleepMonitoringEnabled(false)
-                        }
                         onSuccess()
                     }
                     .addOnFailureListener { e ->
@@ -114,24 +94,7 @@ class SleepMonitorManager(private val context: Context) {
                     }
             } catch (e: Exception) {
                 Log.e(TAG, "[SleepMonitorManager] Error stopping sleep monitoring", e)
-                onFailure(e)
-            }
-        }
-    }
-
-    fun syncMonitoringState() {
-        val app = context.applicationContext as? KimonApplication ?: return
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val isMonitoringEnabled = app.userSettingsRepository.sleepMonitoringEnabled.first()
-                if (isMonitoringEnabled && hasPermission()) {
-                    Log.i(TAG, "[Sync] Re-syncing Google Sleep API registration...")
-                    startSleepMonitoring()
-                } else if (!isMonitoringEnabled) {
-                    stopSleepMonitoring()
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error syncing sleep monitoring state", e)
+                withContext(Dispatchers.Main) { onFailure(e) }
             }
         }
     }

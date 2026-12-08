@@ -5,15 +5,6 @@ import kotlinx.serialization.Serializable
 
 sealed interface KimonNavKey : NavKey {
     @Serializable
-    data object Focus : KimonNavKey
-
-    @Serializable
-    data object Plan : KimonNavKey
-
-    @Serializable
-    data object Analyze : KimonNavKey
-
-    @Serializable
     data object SettingsMain : KimonNavKey
 
     @Serializable

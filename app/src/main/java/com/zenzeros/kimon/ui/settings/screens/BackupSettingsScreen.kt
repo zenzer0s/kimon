@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,32 +38,35 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.ui.components.bouncyScroll
+import com.zenzeros.kimon.ui.settings.BackupUiEvent
+import com.zenzeros.kimon.ui.settings.BackupViewModel
 import com.zenzeros.kimon.ui.theme.CustomColors.listItemColors
 import com.zenzeros.kimon.ui.theme.CustomColors.topBarColors
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.segmentedListItemShapes
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.singleListItemShape
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
-import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
@@ -71,9 +75,12 @@ fun BackupSettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val kimonApp = context.applicationContext as KimonApplication
+    val backupViewModel: BackupViewModel = viewModel(
+        factory = BackupViewModel.Factory(kimonApp.backupRepository)
+    )
     val haptic = LocalHapticFeedback.current
-    val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
     var showRestoreModeDialog by remember { mutableStateOf(false) }
@@ -81,19 +88,34 @@ fun BackupSettingsScreen(
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
 
+    LaunchedEffect(backupViewModel) {
+        backupViewModel.events.collect { event ->
+            when (event) {
+                BackupUiEvent.ExportSuccess ->
+                    Toast.makeText(context, resources.getString(R.string.backup_success), Toast.LENGTH_SHORT).show()
+                BackupUiEvent.ExportError ->
+                    Toast.makeText(context, resources.getString(R.string.backup_error), Toast.LENGTH_LONG).show()
+                is BackupUiEvent.RestoreSuccess -> {
+                    val summary = event.summary
+                    val msg = "Restored: ${summary?.focusSessionsRestored ?: 0} sessions, ${summary?.tasksRestored ?: 0} tasks, ${summary?.sleepSessionsRestored ?: 0} sleep logs, ${summary?.stepRecordsRestored ?: 0} step days"
+                    Toast.makeText(context, "${resources.getString(R.string.restore_success)}\n$msg", Toast.LENGTH_LONG).show()
+                }
+                BackupUiEvent.RestoreError ->
+                    Toast.makeText(context, resources.getString(R.string.restore_error), Toast.LENGTH_LONG).show()
+                BackupUiEvent.ClearSuccess ->
+                    Toast.makeText(context, "All data has been reset", Toast.LENGTH_SHORT).show()
+                BackupUiEvent.ClearError ->
+                    Toast.makeText(context, resources.getString(R.string.restore_error), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     // Export Backup Launcher (CreateDocument)
     val createBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         if (uri != null) {
-            coroutineScope.launch {
-                val result = kimonApp.backupRepository.exportBackupToUri(uri)
-                if (result.isSuccess) {
-                    Toast.makeText(context, context.getString(R.string.backup_success), Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(context, context.getString(R.string.backup_error), Toast.LENGTH_LONG).show()
-                }
-            }
+            backupViewModel.exportBackup(uri)
         }
     }
 
@@ -194,7 +216,7 @@ fun BackupSettingsScreen(
                 colors = listItemColors,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+                    val timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.getDefault()))
                     createBackupLauncher.launch("kimon_backup_$timestamp.json")
                 }
             ) {
@@ -369,7 +391,9 @@ fun BackupSettingsScreen(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { replaceExistingOnRestore = true }
                     ) {
                         RadioButton(
                             selected = replaceExistingOnRestore,
@@ -392,7 +416,9 @@ fun BackupSettingsScreen(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { replaceExistingOnRestore = false }
                     ) {
                         RadioButton(
                             selected = !replaceExistingOnRestore,
@@ -419,19 +445,7 @@ fun BackupSettingsScreen(
                         showRestoreModeDialog = false
                         pendingRestoreUri = null
                         if (uri != null) {
-                            coroutineScope.launch {
-                                val result = kimonApp.backupRepository.importBackupFromUri(
-                                    uri = uri,
-                                    replaceExisting = replaceExistingOnRestore
-                                )
-                                if (result.isSuccess) {
-                                    val summary = result.getOrNull()
-                                    val msg = "Restored: ${summary?.focusSessionsRestored ?: 0} sessions, ${summary?.tasksRestored ?: 0} tasks, ${summary?.sleepSessionsRestored ?: 0} sleep logs"
-                                    Toast.makeText(context, "${context.getString(R.string.restore_success)}\n$msg", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(context, context.getString(R.string.restore_error), Toast.LENGTH_LONG).show()
-                                }
-                            }
+                            backupViewModel.importBackup(uri = uri, replaceExisting = replaceExistingOnRestore)
                         }
                     }
                 ) {
@@ -484,10 +498,7 @@ fun BackupSettingsScreen(
                 FilledTonalButton(
                     onClick = {
                         showResetConfirmDialog = false
-                        coroutineScope.launch {
-                            kimonApp.backupRepository.clearAllData()
-                            Toast.makeText(context, "All data has been reset", Toast.LENGTH_SHORT).show()
-                        }
+                        backupViewModel.clearAllData()
                     },
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,

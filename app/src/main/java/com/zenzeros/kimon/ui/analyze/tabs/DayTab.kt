@@ -54,15 +54,17 @@ import com.zenzeros.kimon.ui.analyze.components.MetricTileCard
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.analyze.components.horizontalSegmentedShape
 import com.zenzeros.kimon.ui.theme.CustomColors
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
 fun DayTab(
     stats: DayStats = DayStats(),
-    selectedCalendar: Calendar = remember { Calendar.getInstance() },
+    selectedDate: LocalDate = remember { LocalDate.now() },
     onPreviousDay: () -> Unit = {},
     onNextDay: () -> Unit = {},
     onNavigateToFocus: () -> Unit = {},
@@ -70,12 +72,12 @@ fun DayTab(
 ) {
     val scrollState = rememberScrollState()
 
-    val dayOfWeek = remember(selectedCalendar.timeInMillis) {
-        SimpleDateFormat("EEE", Locale.getDefault()).format(selectedCalendar.time).uppercase()
+    val dayOfWeek = remember(selectedDate) {
+        selectedDate.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).uppercase()
     }
 
-    val formattedDate = remember(selectedCalendar.timeInMillis) {
-        SimpleDateFormat("MM / dd", Locale.getDefault()).format(selectedCalendar.time)
+    val formattedDate = remember(selectedDate) {
+        selectedDate.format(DateTimeFormatter.ofPattern("MM / dd", Locale.getDefault()))
     }
 
     val totalSectionsGroup = 3
@@ -214,13 +216,11 @@ fun DayTab(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    val isSelectedDayToday = remember(selectedCalendar.timeInMillis) {
-                        val now = Calendar.getInstance()
-                        now.get(Calendar.YEAR) == selectedCalendar.get(Calendar.YEAR) &&
-                                now.get(Calendar.DAY_OF_YEAR) == selectedCalendar.get(Calendar.DAY_OF_YEAR)
+                    val isSelectedDayToday = remember(selectedDate) {
+                        selectedDate == LocalDate.now()
                     }
 
-                    val currentHour = if (isSelectedDayToday) Calendar.getInstance().get(Calendar.HOUR_OF_DAY) else -1
+                    val currentHour = if (isSelectedDayToday) LocalTime.now().hour else -1
 
                     val rawMaxMinutes = stats.hourlyMinutes.maxOrNull() ?: 0
                     val maxTotalMinutes = if (rawMaxMinutes <= 60) 60 else (((rawMaxMinutes + 14) / 15) * 15)
@@ -407,7 +407,8 @@ fun DayTab(
                             onActionClick = onNavigateToFocus
                         )
                     } else {
-                        val timeFormat = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
+                        val timeFormatter = remember { DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault()) }
+                        val zone = remember { ZoneId.systemDefault() }
 
                         Column(
                             verticalArrangement = Arrangement.spacedBy(0.dp),
@@ -539,8 +540,10 @@ fun DayTab(
                                                     )
                                                 }
 
+                                                val startStr = Instant.ofEpochMilli(item.session.startTimeEpochMs).atZone(zone).format(timeFormatter)
+                                                val endStr = Instant.ofEpochMilli(item.session.endTimeEpochMs).atZone(zone).format(timeFormatter)
                                                 Text(
-                                                    text = "${timeFormat.format(Date(item.session.startTimeEpochMs))} - ${timeFormat.format(Date(item.session.endTimeEpochMs))}",
+                                                    text = "$startStr - $endStr",
                                                     style = MaterialTheme.typography.bodySmall.copy(
                                                         fontSize = 11.sp
                                                     ),

@@ -3,7 +3,7 @@ package com.zenzeros.kimon.domain.usecase
 import com.zenzeros.kimon.data.repository.SessionRepository
 import com.zenzeros.kimon.domain.model.YearStats
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -18,11 +18,9 @@ class GetYearStatsUseCase(
         val startOfYear = LocalDate.of(year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
         val endOfYear = LocalDate.of(year, 12, 31).atTime(23, 59, 59, 999_000_000).atZone(zone).toInstant().toEpochMilli()
 
-        return combine(
-            sessionRepository.getAllSessions(),
-            sessionRepository.getFocusSessionsBetween(startOfYear, endOfYear)
-        ) { allSessions, yearSessions ->
-            val streaks = calculateStreaksUseCase(allSessions)
+        return sessionRepository.getFocusSessionsBetween(startOfYear, endOfYear)
+            .map { yearSessions ->
+                val streaks = calculateStreaksUseCase(yearSessions)
 
             val totalSecs = yearSessions.sumOf { it.actualDurationSeconds.toLong() }
             val totalCount = yearSessions.size
@@ -57,17 +55,17 @@ class GetYearStatsUseCase(
             val bestWeekSecs = weekTotals.maxOrNull() ?: 0L
             val bestMonthSecs = monthTotals.maxOrNull() ?: 0L
 
-            YearStats(
-                totalFocusSeconds = totalSecs,
-                totalSessions = totalCount,
-                avgSessionSeconds = avgSessionSecs,
-                focusDaysCount = activeDays.size,
-                bestStreakDays = streaks.bestStreakDays,
-                bestDaySeconds = bestDaySecs,
-                bestWeekSeconds = bestWeekSecs,
-                bestMonthSeconds = bestMonthSecs,
-                activeDaysSet = activeDays
-            )
-        }
+                YearStats(
+                    totalFocusSeconds = totalSecs,
+                    totalSessions = totalCount,
+                    avgSessionSeconds = avgSessionSecs,
+                    focusDaysCount = activeDays.size,
+                    bestStreakDays = streaks.bestStreakDays,
+                    bestDaySeconds = bestDaySecs,
+                    bestWeekSeconds = bestWeekSecs,
+                    bestMonthSeconds = bestMonthSecs,
+                    activeDaysSet = activeDays
+                )
+            }
     }
 }

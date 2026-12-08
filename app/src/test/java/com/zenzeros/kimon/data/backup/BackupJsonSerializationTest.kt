@@ -48,9 +48,12 @@ class BackupJsonSerializationTest {
                 themeColor = "#7C4DFF",
                 amoledBlack = true,
                 clockStyle = "FLIP",
+                longBreakEnabled = false,
                 sleepMonitoringEnabled = true,
                 healthConnectSyncEnabled = true,
-                sleepGoalMinutes = 510
+                sleepGoalMinutes = 510,
+                stepCounterEnabled = false,
+                dailyStepGoal = 10000
             ),
             tags = listOf(
                 TagBackup(id = 1, name = "Deep Work", colorHex = "#FF5722", iconName = "ic_sparkles", targetDailyMinutes = 120),
@@ -92,6 +95,9 @@ class BackupJsonSerializationTest {
                     syncedToHealthConnect = true,
                     notes = "Restful sleep"
                 )
+            ),
+            stepRecords = listOf(
+                StepRecordBackup(dateString = "2026-08-27", steps = 8450, updatedAtEpochMs = 1787780000000L)
             )
         )
 
@@ -115,7 +121,10 @@ class BackupJsonSerializationTest {
         assertEquals(7, restoredBackup.settings?.shortBreakMinutes)
         assertEquals(510, restoredBackup.settings?.sleepGoalMinutes)
         assertEquals("FLIP", restoredBackup.settings?.clockStyle)
+        assertEquals(false, restoredBackup.settings?.longBreakEnabled)
         assertEquals(true, restoredBackup.settings?.sleepMonitoringEnabled)
+        assertEquals(false, restoredBackup.settings?.stepCounterEnabled)
+        assertEquals(10000, restoredBackup.settings?.dailyStepGoal)
 
         // Verify Tags
         assertEquals(2, restoredBackup.tags.size)
@@ -142,6 +151,11 @@ class BackupJsonSerializationTest {
         assertEquals(92, restoredBackup.sleepSessions[0].qualityScore)
         assertEquals("2026-08-27", restoredBackup.sleepSessions[0].dateString)
         assertEquals(true, restoredBackup.sleepSessions[0].syncedToHealthConnect)
+
+        // Verify Step Records
+        assertEquals(1, restoredBackup.stepRecords.size)
+        assertEquals("2026-08-27", restoredBackup.stepRecords[0].dateString)
+        assertEquals(8450, restoredBackup.stepRecords[0].steps)
     }
 
     @Test
@@ -162,6 +176,12 @@ class BackupJsonSerializationTest {
         assertTrue(restored.focusSessions.isEmpty())
         assertTrue(restored.tasks.isEmpty())
         assertTrue(restored.sleepSessions.isEmpty())
+        assertTrue(restored.stepRecords.isEmpty())
+
+        val settingsWithDefaults = json.decodeFromString<KimonSettingsBackup>("{}")
+        assertEquals(true, settingsWithDefaults.longBreakEnabled)
+        assertEquals(true, settingsWithDefaults.stepCounterEnabled)
+        assertEquals(8000, settingsWithDefaults.dailyStepGoal)
     }
 
     @Test

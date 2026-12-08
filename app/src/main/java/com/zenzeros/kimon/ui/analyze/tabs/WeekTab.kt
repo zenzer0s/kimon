@@ -56,8 +56,8 @@ import com.zenzeros.kimon.ui.analyze.components.horizontalSegmentedShape
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.theme.CustomColors
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
-import java.text.SimpleDateFormat
-import java.util.Calendar
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val WEEK_DAY_LABELS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -65,11 +65,8 @@ private val WEEK_DAY_LABELS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "
 @Composable
 fun WeekTab(
     stats: WeekStats = WeekStats(),
-    selectedWeekStart: Calendar = remember {
-        Calendar.getInstance().apply {
-            firstDayOfWeek = Calendar.MONDAY
-            set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-        }
+    selectedWeekStart: LocalDate = remember {
+        AnalyzeViewModel.mondayOfWeek(LocalDate.now())
     },
     onPreviousWeek: () -> Unit = {},
     onNextWeek: () -> Unit = {},
@@ -82,12 +79,10 @@ fun WeekTab(
     val focusDistributionShapes = ListItemDefaults.segmentedShapes(index = 1, count = totalSections)
     val focusTrendsShapes = ListItemDefaults.segmentedShapes(index = 2, count = totalSections)
 
-    val weekRangeText = remember(selectedWeekStart.timeInMillis) {
-        val endCal = selectedWeekStart.clone() as Calendar
-        endCal.add(Calendar.DAY_OF_YEAR, 6)
-
-        val monthFormat = SimpleDateFormat("MMM d", Locale.getDefault())
-        "${monthFormat.format(selectedWeekStart.time)} - ${monthFormat.format(endCal.time)}"
+    val weekRangeText = remember(selectedWeekStart) {
+        val endDate = selectedWeekStart.plusDays(6)
+        val monthFormat = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+        "${selectedWeekStart.format(monthFormat)} - ${endDate.format(monthFormat)}"
     }
 
     Column(
@@ -354,16 +349,13 @@ fun WeekTab(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    val isCurrentWeek = remember(selectedWeekStart.timeInMillis) {
-                        val now = Calendar.getInstance()
-                        now.firstDayOfWeek = Calendar.MONDAY
-                        now.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
-                        now.get(Calendar.YEAR) == selectedWeekStart.get(Calendar.YEAR) &&
-                                now.get(Calendar.WEEK_OF_YEAR) == selectedWeekStart.get(Calendar.WEEK_OF_YEAR)
+                    val today = LocalDate.now()
+                    val isCurrentWeek = remember(selectedWeekStart, today) {
+                        AnalyzeViewModel.mondayOfWeek(today) == AnalyzeViewModel.mondayOfWeek(selectedWeekStart)
                     }
 
                     val todayDayIndex = if (isCurrentWeek) {
-                        (Calendar.getInstance().get(Calendar.DAY_OF_WEEK) + 5) % 7
+                        today.dayOfWeek.value - 1
                     } else {
                         -1
                     }

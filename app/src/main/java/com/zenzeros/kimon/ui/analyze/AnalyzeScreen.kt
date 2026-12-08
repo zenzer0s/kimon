@@ -1,5 +1,6 @@
 package com.zenzeros.kimon.ui.analyze
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,14 +23,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -47,7 +47,6 @@ import com.zenzeros.kimon.ui.analyze.tabs.OverviewTab
 import com.zenzeros.kimon.ui.analyze.tabs.WeekTab
 import com.zenzeros.kimon.ui.analyze.tabs.YearTab
 import kotlinx.coroutines.launch
-import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
 enum class AnalyzeTimeRange(val labelRes: Int) {
@@ -80,13 +79,13 @@ fun AnalyzeScreen(
     )
 
     val overviewStats by viewModel.overviewStats.collectAsStateWithLifecycle()
-    val overviewMonthCal by viewModel.overviewMonthCalendar.collectAsStateWithLifecycle()
+    val overviewMonth by viewModel.overviewMonth.collectAsStateWithLifecycle()
 
     val dayStats by viewModel.dayStats.collectAsStateWithLifecycle()
-    val selectedDayCal by viewModel.selectedDayCalendar.collectAsStateWithLifecycle()
+    val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
 
     val weekStats by viewModel.weekStats.collectAsStateWithLifecycle()
-    val selectedWeekCal by viewModel.selectedWeekStartCalendar.collectAsStateWithLifecycle()
+    val selectedWeekStart by viewModel.selectedWeekStart.collectAsStateWithLifecycle()
 
     val yearStats by viewModel.yearStats.collectAsStateWithLifecycle()
     val selectedYear by viewModel.selectedYear.collectAsStateWithLifecycle()
@@ -118,12 +117,19 @@ fun AnalyzeScreen(
                     val tabCount = ANALYZE_RANGES.size
                     val totalWidth = maxWidth
                     val tabWidth = totalWidth / tabCount
-                    val scrollPosition = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                    val activeTabIndex by remember {
+                        derivedStateOf {
+                            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                                .roundToInt()
+                                .coerceIn(0, tabCount - 1)
+                        }
+                    }
 
                     // 1. Continuous Floating Indicator Pill with Spring Physics
                     Box(
                         modifier = Modifier
                             .offset {
+                                val scrollPosition = pagerState.currentPage + pagerState.currentPageOffsetFraction
                                 val xOffsetPx = (tabWidth.toPx() * scrollPosition).roundToInt()
                                 IntOffset(x = xOffsetPx, y = 0)
                             }
@@ -141,13 +147,16 @@ fun AnalyzeScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         ANALYZE_RANGES.forEachIndexed { index, range ->
-                            val distance = (scrollPosition - index).absoluteValue.coerceIn(0f, 1f)
-                            val textColor = lerp(
-                                MaterialTheme.colorScheme.onPrimaryContainer,
-                                MaterialTheme.colorScheme.onSurfaceVariant,
-                                distance
+                            val isSelected = activeTabIndex == index
+                            val textColor by animateColorAsState(
+                                targetValue = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                label = "analyzeTabTextColor"
                             )
-                            val fontWeight = if (distance < 0.5f) FontWeight.Bold else FontWeight.Medium
+                            val fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
 
                             Box(
                                 modifier = Modifier
@@ -199,7 +208,7 @@ fun AnalyzeScreen(
                     AnalyzeTimeRange.OVERVIEW -> {
                         OverviewTab(
                             stats = overviewStats,
-                            calendarMonth = overviewMonthCal,
+                            yearMonth = overviewMonth,
                             onPreviousMonth = { viewModel.previousOverviewMonth() },
                             onNextMonth = { viewModel.nextOverviewMonth() }
                         )
@@ -207,7 +216,7 @@ fun AnalyzeScreen(
                     AnalyzeTimeRange.DAY -> {
                         DayTab(
                             stats = dayStats,
-                            selectedCalendar = selectedDayCal,
+                            selectedDate = selectedDay,
                             onPreviousDay = { viewModel.previousDay() },
                             onNextDay = { viewModel.nextDay() },
                             onNavigateToFocus = onNavigateToFocus
@@ -216,7 +225,7 @@ fun AnalyzeScreen(
                     AnalyzeTimeRange.WEEK -> {
                         WeekTab(
                             stats = weekStats,
-                            selectedWeekStart = selectedWeekCal,
+                            selectedWeekStart = selectedWeekStart,
                             onPreviousWeek = { viewModel.previousWeek() },
                             onNextWeek = { viewModel.nextWeek() }
                         )

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.view.View
 import android.widget.RemoteViews
+import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.MainActivity
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.data.local.KimonDatabase
@@ -15,9 +16,12 @@ import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
 import com.zenzeros.kimon.data.repository.UserSettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.min
 
@@ -29,7 +33,7 @@ class LastNightSleepWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        widgetScope(context).launch {
             try {
                 for (appWidgetId in appWidgetIds) {
                     updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
@@ -47,7 +51,7 @@ class LastNightSleepWidgetProvider : AppWidgetProvider() {
             intent.action == Intent.ACTION_BOOT_COMPLETED
         ) {
             val pendingResult = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
+            widgetScope(context).launch {
                 try {
                     val appWidgetManager = AppWidgetManager.getInstance(context)
                     val thisWidget = ComponentName(context, LastNightSleepWidgetProvider::class.java)
@@ -65,23 +69,17 @@ class LastNightSleepWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_UPDATE_WIDGET = "com.zenzeros.kimon.widget.ACTION_UPDATE_SLEEP_WIDGET"
 
+        private fun widgetScope(context: Context): CoroutineScope =
+            (context.applicationContext as? KimonApplication)?.applicationScope
+                ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
         fun updateAllWidgets(context: Context) {
-            CoroutineScope(Dispatchers.IO).launch {
+            widgetScope(context).launch {
                 val appWidgetManager = AppWidgetManager.getInstance(context)
                 val thisWidget = ComponentName(context, LastNightSleepWidgetProvider::class.java)
                 for (appWidgetId in appWidgetManager.getAppWidgetIds(thisWidget)) {
                     updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
                 }
-            }
-        }
-
-        fun updateAppWidget(
-            context: Context,
-            appWidgetManager: AppWidgetManager,
-            appWidgetId: Int
-        ) {
-            CoroutineScope(Dispatchers.IO).launch {
-                updateAppWidgetInternal(context, appWidgetManager, appWidgetId)
             }
         }
 
@@ -91,8 +89,9 @@ class LastNightSleepWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val views = RemoteViews(context.packageName, R.layout.widget_last_night_sleep)
-            val database = KimonDatabase.getInstance(context)
-            val userSettingsRepo = UserSettingsRepository(context)
+            val kimonApp = context.applicationContext as? KimonApplication
+            val database = kimonApp?.database ?: KimonDatabase.getInstance(context, widgetScope(context))
+            val userSettingsRepo = kimonApp?.userSettingsRepository ?: UserSettingsRepository(context)
 
             val latestSession: SleepSessionEntity? = try {
                 database.sleepSessionDao().getLatestSession().first()
@@ -106,15 +105,16 @@ class LastNightSleepWidgetProvider : AppWidgetProvider() {
                 480
             }
 
-            val timeFormat = SimpleDateFormat("hh:mm a", Locale.getDefault())
+            val timeFormatter = DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault())
+            val zone = ZoneId.systemDefault()
 
             if (latestSession != null && latestSession.durationMinutes > 0) {
                 val durationHours = latestSession.durationMinutes / 60
                 val durationMins = latestSession.durationMinutes % 60
                 val durationText = "${durationHours}h ${durationMins}m"
 
-                val startTimeStr = timeFormat.format(latestSession.startTimeEpochMs)
-                val endTimeStr = timeFormat.format(latestSession.endTimeEpochMs)
+                val startTimeStr = Instant.ofEpochMilli(latestSession.startTimeEpochMs).atZone(zone).format(timeFormatter)
+                val endTimeStr = Instant.ofEpochMilli(latestSession.endTimeEpochMs).atZone(zone).format(timeFormatter)
 
                 val progressPercent = min(100, ((latestSession.durationMinutes * 100) / sleepGoalMinutes).toInt())
                 val goalHours = sleepGoalMinutes / 60

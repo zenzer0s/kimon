@@ -1,48 +1,24 @@
 package com.zenzeros.kimon.ui.settings
 
 import android.app.Application
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.zenzeros.kimon.KimonApplication
-import com.zenzeros.kimon.data.repository.SessionRepository
-import com.zenzeros.kimon.data.repository.TagRepository
-import com.zenzeros.kimon.data.repository.TaskRepository
+import com.zenzeros.kimon.data.repository.SleepRepository
 import com.zenzeros.kimon.data.repository.UserSettingsRepository
 import com.zenzeros.kimon.ui.theme.AppTheme
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-fun String.toColor(): Color {
-    return when {
-        this.isEmpty() || this == "Color.White" || this == "DYNAMIC" -> Color.White
-        this.startsWith("Color(") -> {
-            try {
-                val comma1 = this.indexOf(',')
-                val comma2 = this.indexOf(',', comma1 + 1)
-                val comma3 = this.indexOf(',', comma2 + 1)
-                val comma4 = this.indexOf(',', comma3 + 1)
-                val r = this.substringAfter('(').substringBefore(',').trim().toFloat()
-                val g = this.slice(comma1 + 1..<comma2).trim().toFloat()
-                val b = this.slice(comma2 + 1..<comma3).trim().toFloat()
-                val a = this.slice(comma3 + 1..<comma4).trim().toFloat()
-                Color(r, g, b, a)
-            } catch (_: Exception) {
-                Color.White
-            }
-        }
-        else -> {
-            try {
-                Color(this.toULong())
-            } catch (_: Exception) {
-                Color.White
-            }
-        }
-    }
+sealed interface SettingsUiEvent {
+    data class HealthConnectSyncCompleted(val synced: Boolean) : SettingsUiEvent
 }
 
 data class SettingsUiState(
@@ -52,7 +28,6 @@ data class SettingsUiState(
     val longBreakMinutes: Int = 15,
     val sessionsBeforeLongBreak: Int = 4,
     val longBreakEnabled: Boolean = true,
-    val dailyGoalMinutes: Int = 120,
     val autoStartBreaks: Boolean = false,
     val autoStartPomodoros: Boolean = false,
     val keepScreenOn: Boolean = false,
@@ -61,24 +36,15 @@ data class SettingsUiState(
     val dialTickAnimation: Boolean = false,
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
-    val mediaVolumeForAlarm: Boolean = false,
     val headphoneMode: Boolean = false,
     val alarmSoundUri: String = "",
     val alarmSoundTitle: String = "Default",
     val themeMode: String = "SYSTEM",
     val appTheme: AppTheme = AppTheme.Dynamic,
-    val themePalette: String = "DYNAMIC",
-    val themeColor: Color = Color.White,
     val amoledBlack: Boolean = false,
-    val nothingOsTheme: Boolean = false,
     val sleepMonitoringEnabled: Boolean = false,
     val healthConnectSyncEnabled: Boolean = false,
     val sleepGoalMinutes: Int = 480,
-    val sleepScheduledMode: Boolean = true,
-    val targetBedtimeHour: Int = 23,
-    val targetBedtimeMinute: Int = 0,
-    val targetWakeHour: Int = 7,
-    val targetWakeMinute: Int = 0,
     val stepCounterEnabled: Boolean = true,
     val dailyStepGoal: Int = 8000
 )
@@ -86,17 +52,17 @@ data class SettingsUiState(
 class SettingsViewModel(
     private val application: Application? = null,
     private val userSettingsRepository: UserSettingsRepository,
-    private val sessionRepository: SessionRepository,
-    private val tagRepository: TagRepository,
-    private val taskRepository: TaskRepository
+    private val sleepRepository: SleepRepository? = null
 ) : ViewModel() {
+
+    private val _events = Channel<SettingsUiEvent>(Channel.BUFFERED)
+    val events: Flow<SettingsUiEvent> = _events.receiveAsFlow()
 
     private data class TimerSettingsGroup(
         val work: Int,
         val sBreak: Int,
         val lBreak: Int,
-        val sessions: Int,
-        val goal: Int
+        val sessions: Int
     )
 
     private data class AutomationSettingsGroup(
@@ -124,11 +90,6 @@ class SettingsViewModel(
         val sleepMonitoring: Boolean,
         val healthConnect: Boolean,
         val sleepGoal: Int,
-        val scheduledMode: Boolean,
-        val bHour: Int,
-        val bMin: Int,
-        val wHour: Int,
-        val wMin: Int,
         val stepCounter: Boolean,
         val stepGoal: Int
     )
@@ -138,10 +99,9 @@ class SettingsViewModel(
             userSettingsRepository.workDurationMinutes,
             userSettingsRepository.shortBreakMinutes,
             userSettingsRepository.longBreakMinutes,
-            userSettingsRepository.sessionsBeforeLongBreak,
-            userSettingsRepository.dailyGoalMinutes
-        ) { work, sBreak, lBreak, sessions, goal ->
-            TimerSettingsGroup(work, sBreak, lBreak, sessions, goal)
+            userSettingsRepository.sessionsBeforeLongBreak
+        ) { work, sBreak, lBreak, sessions ->
+            TimerSettingsGroup(work, sBreak, lBreak, sessions)
         },
         combine(
             userSettingsRepository.autoStartBreaks,
@@ -177,22 +137,13 @@ class SettingsViewModel(
                 userSettingsRepository.sleepMonitoringEnabled,
                 userSettingsRepository.healthConnectSyncEnabled,
                 userSettingsRepository.sleepGoalMinutes,
-                userSettingsRepository.sleepScheduledMode,
-                userSettingsRepository.targetBedtimeHour
-            ) { sleep, hc, goal, sched, bh ->
-                Tuple5(sleep, hc, goal, sched, bh)
-            },
-            combine(
-                userSettingsRepository.targetBedtimeMinute,
-                userSettingsRepository.targetWakeHour,
-                userSettingsRepository.targetWakeMinute,
                 userSettingsRepository.stepCounterEnabled,
                 userSettingsRepository.dailyStepGoal
-            ) { bm, wh, wm, steps, sGoal ->
-                Tuple5(bm, wh, wm, steps, sGoal)
+            ) { sleep, hc, goal, steps, sGoal ->
+                Tuple5(sleep, hc, goal, steps, sGoal)
             }
-        ) { (mode, appTheme, amoled), (sleep, hc, goal, sched, bh), (bm, wh, wm, steps, sGoal) ->
-            SleepAndThemeGroup(mode, appTheme, amoled, sleep, hc, goal, sched, bh, bm, wh, wm, steps, sGoal)
+        ) { (mode, appTheme, amoled), (sleep, hc, goal, steps, sGoal) ->
+            SleepAndThemeGroup(mode, appTheme, amoled, sleep, hc, goal, steps, sGoal)
         }
     ) { timer, auto, sound, appGroup ->
         SettingsUiState(
@@ -202,7 +153,6 @@ class SettingsViewModel(
             longBreakMinutes = timer.lBreak,
             sessionsBeforeLongBreak = timer.sessions,
             longBreakEnabled = auto.longBreakEnabled,
-            dailyGoalMinutes = timer.goal,
             autoStartBreaks = auto.aBreaks,
             autoStartPomodoros = auto.aPomodoros,
             keepScreenOn = auto.keepScreen,
@@ -211,24 +161,15 @@ class SettingsViewModel(
             dialTickAnimation = auto.dialTick,
             soundEnabled = sound.sound,
             vibrationEnabled = sound.vibration,
-            mediaVolumeForAlarm = sound.headphone,
             headphoneMode = sound.headphone,
             alarmSoundUri = sound.uri,
             alarmSoundTitle = sound.title,
             themeMode = appGroup.themeMode,
             appTheme = appGroup.appTheme,
-            themePalette = appGroup.appTheme.name,
-            themeColor = appGroup.appTheme.primaryLight,
             amoledBlack = appGroup.amoledBlack,
-            nothingOsTheme = appGroup.appTheme.isNothingOs,
             sleepMonitoringEnabled = appGroup.sleepMonitoring,
             healthConnectSyncEnabled = appGroup.healthConnect,
             sleepGoalMinutes = appGroup.sleepGoal,
-            sleepScheduledMode = appGroup.scheduledMode,
-            targetBedtimeHour = appGroup.bHour,
-            targetBedtimeMinute = appGroup.bMin,
-            targetWakeHour = appGroup.wHour,
-            targetWakeMinute = appGroup.wMin,
             stepCounterEnabled = appGroup.stepCounter,
             dailyStepGoal = appGroup.stepGoal
         )
@@ -272,10 +213,6 @@ class SettingsViewModel(
         userSettingsRepository.setLongBreakEnabled(enabled)
     }
 
-    fun setDailyGoal(minutes: Int) = viewModelScope.launch {
-        userSettingsRepository.setDailyGoalMinutes(minutes.coerceIn(15, 720))
-    }
-
     fun toggleAutoStartBreaks(enabled: Boolean) = viewModelScope.launch {
         userSettingsRepository.setAutoStartBreaks(enabled)
     }
@@ -312,24 +249,12 @@ class SettingsViewModel(
         userSettingsRepository.setHeadphoneMode(enabled)
     }
 
-    fun toggleHeadphoneMode(enabled: Boolean) = viewModelScope.launch {
-        userSettingsRepository.setHeadphoneMode(enabled)
-    }
-
     fun setAlarmSound(uri: String, title: String) = viewModelScope.launch {
         userSettingsRepository.setAlarmSound(uri, title)
     }
 
     fun setThemeMode(mode: String) = viewModelScope.launch {
         userSettingsRepository.setThemeMode(mode)
-    }
-
-    fun setThemePalette(palette: String) = viewModelScope.launch {
-        userSettingsRepository.setThemePalette(palette)
-    }
-
-    fun setThemeColor(color: Color) = viewModelScope.launch {
-        userSettingsRepository.setThemeColor(color.toString())
     }
 
     fun setAppTheme(theme: AppTheme) = viewModelScope.launch {
@@ -340,13 +265,8 @@ class SettingsViewModel(
         userSettingsRepository.setAmoledBlack(enabled)
     }
 
-    fun toggleNothingOsTheme(enabled: Boolean) = viewModelScope.launch {
-        userSettingsRepository.setNothingOsTheme(enabled)
-    }
-
     fun toggleSleepMonitoring(enabled: Boolean) = viewModelScope.launch {
         userSettingsRepository.setSleepMonitoringEnabled(enabled)
-        (application as? KimonApplication)?.sleepMonitorManager?.syncMonitoringState()
     }
 
     fun toggleHealthConnectSync(enabled: Boolean) = viewModelScope.launch {
@@ -357,28 +277,25 @@ class SettingsViewModel(
         userSettingsRepository.setSleepGoalMinutes(minutes.coerceIn(240, 720))
     }
 
-    fun toggleSleepScheduledMode(enabled: Boolean) = viewModelScope.launch {
-        userSettingsRepository.setSleepScheduledMode(enabled)
-        (application as? KimonApplication)?.sleepMonitorManager?.syncMonitoringState()
-    }
-
-    fun setTargetBedtime(hour: Int, minute: Int) = viewModelScope.launch {
-        userSettingsRepository.setTargetBedtime(hour, minute)
-        (application as? KimonApplication)?.sleepMonitorManager?.syncMonitoringState()
-    }
-
-    fun setTargetWakeTime(hour: Int, minute: Int) = viewModelScope.launch {
-        userSettingsRepository.setTargetWakeTime(hour, minute)
-    }
-
-    fun resetAllData() = viewModelScope.launch {
-        sessionRepository.clearAllSessions()
-        (application as? KimonApplication)?.let { app ->
-            app.database.taskDao().deleteAllTasks()
-            app.database.tagDao().deleteAllTags()
-            app.sleepRepository.clearAllSessions()
+    fun syncHealthConnectNow(notifyUser: Boolean = true) = viewModelScope.launch {
+        val repo = sleepRepository
+        val canSync = repo != null &&
+            repo.healthConnectManager.isAvailable() &&
+            repo.healthConnectManager.hasPermissions()
+        val success = if (canSync) {
+            try {
+                repo.syncFromHealthConnect()
+                repo.syncUnsyncedToHealthConnect()
+                true
+            } catch (_: Exception) {
+                false
+            }
+        } else {
+            false
         }
-        userSettingsRepository.clearAllSettings()
+        if (notifyUser) {
+            _events.send(SettingsUiEvent.HealthConnectSyncCompleted(synced = success))
+        }
     }
 
     private data class Tuple5<A, B, C, D, E>(
@@ -389,42 +306,17 @@ class SettingsViewModel(
         val e: E
     )
 
-    private data class Tuple3<A, B, C>(
-        val a: A,
-        val b: B,
-        val c: C
-    )
-
-    private data class Tuple4<A, B, C, D>(
-        val a: A,
-        val b: B,
-        val c: C,
-        val d: D
-    )
-
-    private data class SleepConfigGroup(
-        val healthConnectEnabled: Boolean,
-        val sleepGoal: Int,
-        val scheduledMode: Boolean,
-        val bedtimeHour: Int,
-        val bedtimeMinute: Int
-    )
-
     class Factory(
         private val application: Application? = null,
         private val userSettingsRepository: UserSettingsRepository,
-        private val sessionRepository: SessionRepository,
-        private val tagRepository: TagRepository,
-        private val taskRepository: TaskRepository
+        private val sleepRepository: SleepRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return SettingsViewModel(
                 application = application,
                 userSettingsRepository = userSettingsRepository,
-                sessionRepository = sessionRepository,
-                tagRepository = tagRepository,
-                taskRepository = taskRepository
+                sleepRepository = sleepRepository
             ) as T
         }
     }

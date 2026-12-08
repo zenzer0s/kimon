@@ -25,8 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.ui.theme.CustomColors
-import java.text.SimpleDateFormat
-import java.util.Calendar
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private data class SessionSegment(
@@ -67,9 +67,8 @@ fun SessionPreviewCard(
     }
 
     val endTimeString = remember(totalMinutes) {
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.MINUTE, totalMinutes)
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(cal.time)
+        LocalTime.now().plusMinutes(totalMinutes.toLong())
+            .format(DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()))
     }
 
     Surface(

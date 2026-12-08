@@ -5,26 +5,19 @@ import com.zenzeros.kimon.domain.model.TagDistributionItem
 import com.zenzeros.kimon.domain.model.WeekStats
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 class GetWeekStatsUseCase(
     private val sessionRepository: SessionRepository
 ) {
-    operator fun invoke(weekStartCalendar: Calendar): Flow<WeekStats> {
-        val startOfWeek = weekStartCalendar.clone() as Calendar
-        startOfWeek.set(Calendar.HOUR_OF_DAY, 0)
-        startOfWeek.set(Calendar.MINUTE, 0)
-        startOfWeek.set(Calendar.SECOND, 0)
-        startOfWeek.set(Calendar.MILLISECOND, 0)
+    operator fun invoke(weekStart: LocalDate): Flow<WeekStats> {
+        val zone = ZoneId.systemDefault()
+        val startOfWeek = weekStart.atStartOfDay(zone).toInstant().toEpochMilli()
+        val endOfWeek = weekStart.plusDays(7).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
 
-        val endOfWeek = startOfWeek.clone() as Calendar
-        endOfWeek.add(Calendar.DAY_OF_YEAR, 6)
-        endOfWeek.set(Calendar.HOUR_OF_DAY, 23)
-        endOfWeek.set(Calendar.MINUTE, 59)
-        endOfWeek.set(Calendar.SECOND, 59)
-        endOfWeek.set(Calendar.MILLISECOND, 999)
-
-        return sessionRepository.getSessionsWithTagBetween(startOfWeek.timeInMillis, endOfWeek.timeInMillis)
+        return sessionRepository.getSessionsWithTagBetween(startOfWeek, endOfWeek)
             .map { sessionsWithTag ->
                 val focusSessions = sessionsWithTag.filter { it.session.sessionType == "POMODORO" }
                 val totalSecs = focusSessions.sumOf { it.session.actualDurationSeconds.toLong() }
@@ -40,10 +33,8 @@ class GetWeekStatsUseCase(
 
                 // 7 days daily minutes (Monday=0 ... Sunday=6)
                 val dailyMins = IntArray(7)
-                val cal = Calendar.getInstance()
                 for (item in focusSessions) {
-                    cal.timeInMillis = item.session.startTimeEpochMs
-                    val dayIndex = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7
+                    val dayIndex = Instant.ofEpochMilli(item.session.startTimeEpochMs).atZone(zone).dayOfWeek.value - 1
                     dailyMins[dayIndex] += (item.session.actualDurationSeconds / 60)
                 }
 

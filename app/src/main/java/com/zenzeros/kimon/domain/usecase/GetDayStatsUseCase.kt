@@ -5,25 +5,19 @@ import com.zenzeros.kimon.domain.model.DayStats
 import com.zenzeros.kimon.domain.model.TagDistributionItem
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 class GetDayStatsUseCase(
     private val sessionRepository: SessionRepository
 ) {
-    operator fun invoke(dayCalendar: Calendar): Flow<DayStats> {
-        val startOfDay = dayCalendar.clone() as Calendar
-        startOfDay.set(Calendar.HOUR_OF_DAY, 0)
-        startOfDay.set(Calendar.MINUTE, 0)
-        startOfDay.set(Calendar.SECOND, 0)
-        startOfDay.set(Calendar.MILLISECOND, 0)
+    operator fun invoke(day: LocalDate): Flow<DayStats> {
+        val zone = ZoneId.systemDefault()
+        val startOfDay = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val endOfDay = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1L
 
-        val endOfDay = dayCalendar.clone() as Calendar
-        endOfDay.set(Calendar.HOUR_OF_DAY, 23)
-        endOfDay.set(Calendar.MINUTE, 59)
-        endOfDay.set(Calendar.SECOND, 59)
-        endOfDay.set(Calendar.MILLISECOND, 999)
-
-        return sessionRepository.getSessionsWithTagBetween(startOfDay.timeInMillis, endOfDay.timeInMillis)
+        return sessionRepository.getSessionsWithTagBetween(startOfDay, endOfDay)
             .map { sessionsWithTag ->
                 val focusSessions = sessionsWithTag.filter { it.session.sessionType == "POMODORO" }
                 val totalSecs = focusSessions.sumOf { it.session.actualDurationSeconds.toLong() }
@@ -39,10 +33,8 @@ class GetDayStatsUseCase(
 
                 // 24 hours daily minutes (0 to 23)
                 val hourlyMins = IntArray(24)
-                val cal = Calendar.getInstance()
                 for (item in focusSessions) {
-                    cal.timeInMillis = item.session.startTimeEpochMs
-                    val hourIndex = cal.get(Calendar.HOUR_OF_DAY)
+                    val hourIndex = Instant.ofEpochMilli(item.session.startTimeEpochMs).atZone(zone).hour
                     if (hourIndex in 0..23) {
                         val durationMins = if (item.session.actualDurationSeconds in 1..59) 1 else (item.session.actualDurationSeconds / 60)
                         hourlyMins[hourIndex] += durationMins

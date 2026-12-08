@@ -8,13 +8,11 @@ import com.google.android.gms.location.SleepClassifyEvent
 import com.google.android.gms.location.SleepSegmentEvent
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 class SleepReceiver : BroadcastReceiver() {
 
@@ -27,7 +25,7 @@ class SleepReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext as? KimonApplication ?: return
         val pendingResult = goAsync()
 
-        CoroutineScope(Dispatchers.IO).launch {
+        appContext.applicationScope.launch {
             try {
                 Log.i(TAG, "[SleepReceiver] Received broadcast intent action: ${intent.action}")
 
@@ -72,7 +70,10 @@ class SleepReceiver : BroadcastReceiver() {
                         val statusPenalty = if (status == SleepSegmentEvent.STATUS_MISSING_DATA) 10 else 0
                         val finalScore = (baseScore - statusPenalty).coerceIn(35, 100)
 
-                        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+                        val dateString = Instant.ofEpochMilli(endTime)
+                            .atZone(ZoneId.systemDefault())
+                            .toLocalDate()
+                            .format(DateTimeFormatter.ISO_LOCAL_DATE)
                         val session = SleepSessionEntity(
                             startTimeEpochMs = startTime,
                             endTimeEpochMs = endTime,
@@ -80,7 +81,7 @@ class SleepReceiver : BroadcastReceiver() {
                             qualityScore = finalScore,
                             status = status,
                             source = "GOOGLE_SLEEP_API",
-                            dateString = dateFormat.format(Date(endTime)),
+                            dateString = dateString,
                             notes = if (status == SleepSegmentEvent.STATUS_MISSING_DATA) "Google Sleep API • Missing Data" else "Google Sleep API"
                         )
 

@@ -6,7 +6,6 @@ import android.graphics.Paint as AndroidPaint
 import android.graphics.Path as AndroidPath
 import android.graphics.RectF as AndroidRectF
 import android.graphics.Typeface
-import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -45,27 +44,15 @@ fun ConcentricPomodoroDial(
     }
 
     val centerTypeface = remember(baseTypeface) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Typeface.create(baseTypeface, 750, false)
-        } else {
-            Typeface.create(baseTypeface, Typeface.BOLD)
-        }
+        Typeface.create(baseTypeface, 750, false)
     }
 
     val pillTypeface = remember(baseTypeface) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Typeface.create(baseTypeface, 600, false)
-        } else {
-            Typeface.create(baseTypeface, Typeface.BOLD)
-        }
+        Typeface.create(baseTypeface, 600, false)
     }
 
     val ringTypeface = remember(baseTypeface) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Typeface.create(baseTypeface, 500, false)
-        } else {
-            Typeface.create(baseTypeface, Typeface.NORMAL)
-        }
+        Typeface.create(baseTypeface, 500, false)
     }
 
     val minutes = remainingSeconds / 60
@@ -115,8 +102,8 @@ fun ConcentricPomodoroDial(
     val animatedMinutesAngle = minutesAngleAnimatable.value
 
     // Center display string (Minutes) & Pill display string (Seconds)
-    val centerMinutesText = String.format("%02d", minutes)
-    val pillSecondsText = String.format("%02d", seconds)
+    val centerMinutesText = String.format(java.util.Locale.US, "%02d", minutes)
+    val pillSecondsText = String.format(java.util.Locale.US, "%02d", seconds)
 
     // Theme color tokens
     val centerTextColor = MaterialTheme.colorScheme.onBackground.toArgb()
@@ -247,7 +234,7 @@ fun ConcentricPomodoroDial(
                 textPaint.color = tickColor
                 textPaint.alpha = 180
                 textPaint.textSize = radius * 0.076f
-                val numStr = String.format("%02d", i)
+                val numStr = String.format(java.util.Locale.US, "%02d", i)
                 val fm = textPaint.fontMetrics
                 canvas.drawText(numStr, labelX, labelY - ((fm.descent + fm.ascent) / 2f), textPaint)
             }
@@ -279,7 +266,7 @@ fun ConcentricPomodoroDial(
                 textPaint.color = tickColor
                 textPaint.alpha = 190
                 textPaint.textSize = radius * 0.082f
-                val numStr = String.format("%02d", i)
+                val numStr = String.format(java.util.Locale.US, "%02d", i)
                 val fm = textPaint.fontMetrics
                 canvas.drawText(numStr, labelX, labelY - ((fm.descent + fm.ascent) / 2f), textPaint)
             }

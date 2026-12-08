@@ -10,11 +10,10 @@ import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
-import java.text.SimpleDateFormat
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
-import java.util.Date
-import java.util.Locale
+import java.time.format.DateTimeFormatter
 
 class HealthConnectManager(private val context: Context) {
 
@@ -58,12 +57,14 @@ class HealthConnectManager(private val context: Context) {
                 timeRangeFilter = TimeRangeFilter.between(startInstant, endInstant)
             )
             val response = client.readRecords(request)
-            val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+            val zone = ZoneId.systemDefault()
 
             response.records.map { record ->
                 val start = record.startTime.toEpochMilli()
                 val end = record.endTime.toEpochMilli()
                 val duration = (end - start) / (1000 * 60)
+                val dateString = Instant.ofEpochMilli(end).atZone(zone).toLocalDate()
+                    .format(DateTimeFormatter.ISO_LOCAL_DATE)
                 SleepSessionEntity(
                     startTimeEpochMs = start,
                     endTimeEpochMs = end,
@@ -71,7 +72,7 @@ class HealthConnectManager(private val context: Context) {
                     qualityScore = 85,
                     status = 0,
                     source = "HEALTH_CONNECT",
-                    dateString = dateFormat.format(Date(start)),
+                    dateString = dateString,
                     syncedToHealthConnect = true,
                     notes = record.notes
                 )

@@ -6,12 +6,12 @@ import androidx.lifecycle.viewModelScope
 import com.zenzeros.kimon.data.repository.UserSettingsRepository
 import com.zenzeros.kimon.service.step.StepCounterManager
 import com.zenzeros.kimon.service.step.StepCounterService
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 data class StepUiState(
     val isEnabled: Boolean = false,
@@ -47,16 +47,13 @@ class StepViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StepUiState())
 
+    fun observeStepsForDate(dateString: String): Flow<Int> =
+        stepCounterManager.observeStepsForDate(dateString)
+
     fun onPermissionResult(granted: Boolean) {
         _hasPermission.value = granted
         if (granted) {
             StepCounterService.start(stepCounterManager.context)
-        }
-    }
-
-    fun updateGoal(newGoal: Int) {
-        viewModelScope.launch {
-            userSettingsRepository.setDailyStepGoal(newGoal)
         }
     }
 

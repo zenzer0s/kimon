@@ -7,14 +7,16 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.zenzeros.kimon.MainActivity
 import com.zenzeros.kimon.R
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,7 +24,7 @@ import kotlinx.coroutines.launch
 
 class PomodoroTimerService : Service() {
 
-    private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var countdownJob: Job? = null
     private var targetEndTimeMs: Long = 0L
     private lateinit var notificationManager: NotificationManager
@@ -37,23 +39,25 @@ class PomodoroTimerService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 val totalSeconds = intent.getIntExtra(EXTRA_TOTAL_SECONDS, 25 * 60)
+                val remainingSeconds = intent.getIntExtra(EXTRA_REMAINING_SECONDS, totalSeconds)
                 val modeLabel = intent.getStringExtra(EXTRA_MODE_LABEL) ?: "Focus"
-                startCountdown(totalSeconds, modeLabel)
+                val modeName = intent.getStringExtra(EXTRA_MODE_NAME) ?: "FOCUS"
+                startCountdown(remainingSeconds, totalSeconds, modeLabel, modeName)
             }
             ACTION_PAUSE -> pauseCountdown()
-            ACTION_RESUME -> resumeCountdown()
             ACTION_STOP -> stopCountdown()
         }
         return START_NOT_STICKY
     }
 
-    private fun startCountdown(totalSeconds: Int, modeLabel: String) {
-        targetEndTimeMs = System.currentTimeMillis() + (totalSeconds * 1000L)
+    private fun startCountdown(remainingSeconds: Int, totalSeconds: Int, modeLabel: String, modeName: String) {
+        targetEndTimeMs = System.currentTimeMillis() + (remainingSeconds * 1000L)
         activeTargetEndTimeMs = targetEndTimeMs
         _timerState.value = TimerServiceState(
-            remainingSeconds = totalSeconds,
+            remainingSeconds = remainingSeconds,
             totalSeconds = totalSeconds,
             modeLabel = modeLabel,
+            modeName = modeName,
             isRunning = true
         )
 
@@ -71,6 +75,7 @@ class PomodoroTimerService : Service() {
         countdownJob = serviceScope.launch {
             val remainingMs = (targetEndTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
             delay(remainingMs)
+            activeTargetEndTimeMs = 0L
             _timerState.value = _timerState.value.copy(remainingSeconds = 0, isRunning = false)
             notificationManager.notify(NOTIFICATION_ID, buildNotification(_timerState.value, isCompleted = true))
             stopSelf()
@@ -87,16 +92,8 @@ class PomodoroTimerService : Service() {
             _timerState.value = _timerState.value.copy(isRunning = false)
         }
         targetEndTimeMs = 0L
+        activeTargetEndTimeMs = 0L
         notificationManager.notify(NOTIFICATION_ID, buildNotification(_timerState.value))
-    }
-
-    private fun resumeCountdown() {
-        if (_timerState.value.remainingSeconds > 0) {
-            targetEndTimeMs = System.currentTimeMillis() + (_timerState.value.remainingSeconds * 1000L)
-            _timerState.value = _timerState.value.copy(isRunning = true)
-            notificationManager.notify(NOTIFICATION_ID, buildNotification(_timerState.value))
-            scheduleCompletion()
-        }
     }
 
     private fun stopCountdown() {
@@ -134,7 +131,7 @@ class PomodoroTimerService : Service() {
         } else {
             val minutes = state.remainingSeconds / 60
             val seconds = state.remainingSeconds % 60
-            val timeString = String.format("%02d:%02d", minutes, seconds)
+            val timeString = String.format(Locale.US, "%02d:%02d", minutes, seconds)
             val contentText = if (isCompleted) {
                 getString(R.string.notification_session_completed, state.modeLabel)
             } else {
@@ -149,22 +146,23 @@ class PomodoroTimerService : Service() {
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.notification_channel_name),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = getString(R.string.notification_channel_desc)
-            }
-            notificationManager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.notification_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = getString(R.string.notification_channel_desc)
         }
+        notificationManager.createNotificationChannel(channel)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
         countdownJob?.cancel()
+        serviceScope.cancel()
+        activeTargetEndTimeMs = 0L
+        _timerState.value = TimerServiceState()
         super.onDestroy()
     }
 
@@ -174,11 +172,12 @@ class PomodoroTimerService : Service() {
 
         const val ACTION_START = "com.zenzeros.kimon.ACTION_START"
         const val ACTION_PAUSE = "com.zenzeros.kimon.ACTION_PAUSE"
-        const val ACTION_RESUME = "com.zenzeros.kimon.ACTION_RESUME"
         const val ACTION_STOP = "com.zenzeros.kimon.ACTION_STOP"
 
         const val EXTRA_TOTAL_SECONDS = "extra_total_seconds"
+        const val EXTRA_REMAINING_SECONDS = "extra_remaining_seconds"
         const val EXTRA_MODE_LABEL = "extra_mode_label"
+        const val EXTRA_MODE_NAME = "extra_mode_name"
 
         private val _timerState = MutableStateFlow(TimerServiceState())
         val timerState = _timerState.asStateFlow()
@@ -187,36 +186,33 @@ class PomodoroTimerService : Service() {
         var activeTargetEndTimeMs: Long = 0L
             private set
 
-        fun startTimer(context: Context, totalSeconds: Int, modeLabel: String) {
+        fun startTimer(
+            context: Context,
+            remainingSeconds: Int,
+            totalSeconds: Int,
+            modeLabel: String,
+            modeName: String
+        ) {
             val intent = Intent(context, PomodoroTimerService::class.java).apply {
                 action = ACTION_START
+                putExtra(EXTRA_REMAINING_SECONDS, remainingSeconds)
                 putExtra(EXTRA_TOTAL_SECONDS, totalSeconds)
                 putExtra(EXTRA_MODE_LABEL, modeLabel)
+                putExtra(EXTRA_MODE_NAME, modeName)
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
-                    context.startService(intent)
-                }
+                context.startForegroundService(intent)
             } catch (_: Exception) {
                 // e.g. ForegroundServiceStartNotAllowedException when launched from background
             }
         }
 
-        // pause/resume/stop only ever deliver to an already-running service; wrap in
+        // pause/stop only ever deliver to an already-running service; wrap in
         // try/catch because startService() throws if the service has already stopped
         // itself (timer completed) while the app sits in the background.
         fun pauseTimer(context: Context) {
             val intent = Intent(context, PomodoroTimerService::class.java).apply {
                 action = ACTION_PAUSE
-            }
-            try { context.startService(intent) } catch (_: Exception) {}
-        }
-
-        fun resumeTimer(context: Context) {
-            val intent = Intent(context, PomodoroTimerService::class.java).apply {
-                action = ACTION_RESUME
             }
             try { context.startService(intent) } catch (_: Exception) {}
         }
@@ -234,5 +230,6 @@ data class TimerServiceState(
     val remainingSeconds: Int = 25 * 60,
     val totalSeconds: Int = 25 * 60,
     val modeLabel: String = "Focus",
+    val modeName: String = "FOCUS",
     val isRunning: Boolean = false
 )

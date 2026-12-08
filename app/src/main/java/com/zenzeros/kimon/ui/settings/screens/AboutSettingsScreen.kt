@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -72,8 +73,9 @@ import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.middleListItemShape
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.singleListItemShape
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.topListItemShape
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private const val GITHUB_PROFILE_URL = "https://github.com/zenzer0s"
@@ -90,9 +92,9 @@ fun AboutSettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val cookieShape = MaterialShapes.Cookie7Sided.toShape()
-    val cloverShape = MaterialShapes.Clover4Leaf.toShape()
     val squircleShape = MaterialShapes.Cookie12Sided.toShape()
 
     val packageInfo = remember {
@@ -106,7 +108,8 @@ fun AboutSettingsScreen(
     val versionCode = packageInfo?.longVersionCode ?: 0L
     val installedDate = remember(packageInfo) {
         packageInfo?.firstInstallTime?.let {
-            SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date(it))
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+                .format(DateTimeFormatter.ofPattern("MMM dd, yyyy", Locale.getDefault()))
         } ?: "Installed"
     }
 
@@ -404,13 +407,13 @@ fun AboutSettingsScreen(
                                     is UpdateChecker.Result.UpToDate ->
                                         Toast.makeText(
                                             context,
-                                            context.getString(R.string.update_up_to_date, result.version),
+                                            resources.getString(R.string.update_up_to_date, result.version),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     UpdateChecker.Result.Failed ->
                                         Toast.makeText(
                                             context,
-                                            context.getString(R.string.update_check_failed),
+                                            resources.getString(R.string.update_check_failed),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                 }

@@ -12,6 +12,12 @@ plugins {
 val versionProps = Properties().apply {
     rootProject.file("gradle/version.properties").inputStream().use { load(it) }
 }
+val localProps = Properties().apply {
+    val localFile = rootProject.file("local.properties")
+    if (localFile.exists()) {
+        localFile.inputStream().use { load(it) }
+    }
+}
 
 android {
     namespace = "com.zenzeros.kimon"
@@ -36,16 +42,31 @@ android {
         }
     }
 
+    val releaseKeystorePath = System.getenv("KIMON_KEYSTORE_PATH")
+        ?: localProps.getProperty("KIMON_KEYSTORE_PATH")
+    val releaseKeystorePassword = System.getenv("KIMON_KEYSTORE_PASSWORD")
+        ?: localProps.getProperty("KIMON_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("KIMON_KEY_ALIAS")
+        ?: localProps.getProperty("KIMON_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("KIMON_KEY_PASSWORD")
+        ?: localProps.getProperty("KIMON_KEY_PASSWORD")
+    val hasReleaseSigningConfig = !releaseKeystorePath.isNullOrBlank() &&
+        !releaseKeystorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
     signingConfigs {
-        create("release") {
-            storeFile = file("release.keystore")
-            storePassword = "kimonreleasepassword"
-            keyAlias = "kimon"
-            keyPassword = "kimonreleasepassword"
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = true
-            enableV4Signing = true
+        if (hasReleaseSigningConfig) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            }
         }
     }
 
@@ -53,13 +74,18 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseSigningConfig) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
         debug {
+            applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             signingConfig = signingConfigs.getByName("debug")
         }
@@ -122,9 +148,6 @@ dependencies {
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.kotlinx.serialization.json)
-
-    // Material Kolor
-    implementation(libs.material.kolor)
 
     // Coil Image Loading
     implementation(libs.coil.compose)
