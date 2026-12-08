@@ -35,7 +35,8 @@ class GetWeekStatsUseCase(
                 val dailyMins = IntArray(7)
                 for (item in focusSessions) {
                     val dayIndex = Instant.ofEpochMilli(item.session.startTimeEpochMs).atZone(zone).dayOfWeek.value - 1
-                    dailyMins[dayIndex] += (item.session.actualDurationSeconds / 60)
+                    val durationMins = if (item.session.actualDurationSeconds in 1..59) 1 else (item.session.actualDurationSeconds / 60)
+                    dailyMins[dayIndex] += durationMins
                 }
 
                 WeekStats(

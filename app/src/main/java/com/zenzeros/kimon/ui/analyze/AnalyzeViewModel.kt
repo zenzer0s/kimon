@@ -109,6 +109,10 @@ class AnalyzeViewModel(
         }
     }
 
+    fun resetWeekToCurrent() {
+        _selectedWeekStart.value = mondayOfWeek(LocalDate.now())
+    }
+
     fun previousYear() {
         _selectedYear.value -= 1
     }

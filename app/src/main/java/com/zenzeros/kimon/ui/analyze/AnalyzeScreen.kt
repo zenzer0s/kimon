@@ -208,7 +208,22 @@ fun AnalyzeScreen(
                             stats = weekStats,
                             selectedWeekStart = selectedWeekStart,
                             onPreviousWeek = { viewModel.previousWeek() },
-                            onNextWeek = { viewModel.nextWeek() }
+                            onNextWeek = { viewModel.nextWeek() },
+                            onResetToCurrentWeek = { viewModel.resetWeekToCurrent() },
+                            onDayClick = { date ->
+                                viewModel.selectDay(date)
+                                val dayIdx = ANALYZE_RANGES.indexOf(AnalyzeTimeRange.DAY)
+                                selectedRangeIndex = dayIdx
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(
+                                        dayIdx,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    )
+                                }
+                            }
                         )
                     }
                     AnalyzeTimeRange.YEAR -> {
