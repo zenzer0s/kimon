@@ -5,10 +5,15 @@ package com.zenzeros.kimon.ui.step
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -27,21 +32,27 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -151,9 +162,20 @@ fun StepCard(
                 iconBg = MaterialTheme.colorScheme.secondaryContainer,
                 trailingContent = {
                     if (state.hasPermission && state.isSensorAvailable) {
+                        val goalReached = goalPercentage >= 100
+                        val badgeContainer by animateColorAsState(
+                            targetValue = if (goalReached) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "stepBadgeBg"
+                        )
+                        val badgeContent by animateColorAsState(
+                            targetValue = if (goalReached) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "stepBadgeContent"
+                        )
                         Surface(
                             shape = CircleShape,
-                            color = if (goalPercentage >= 100) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                            color = badgeContainer,
                             border = BorderStroke(
                                 width = 1.dp,
                                 color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
@@ -166,7 +188,7 @@ fun StepCard(
                                     fontSize = 11.5.sp,
                                     letterSpacing = (-0.2).sp
                                 ),
-                                color = if (goalPercentage >= 100) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = badgeContent,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 maxLines = 1,
                                 softWrap = false
@@ -233,72 +255,99 @@ fun StepCard(
                     }
                 }
             } else {
-                // Steps Hero Metric
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                // Steps Circular Wavy Goal Ring Hero
+                val progressFraction = if (goal > 0) (steps.toFloat() / goal.toFloat()).coerceIn(0f, 1f) else 0f
+                val animatedProgress by animateFloatAsState(
+                    targetValue = progressFraction,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessLow
+                    ),
+                    label = "stepGoalWavyProgress"
+                )
+                val density = LocalDensity.current
+                val ringStroke = with(density) {
+                    Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+                }
+                val trackStroke = with(density) {
+                    Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
+                }
+                val goalReached = goalPercentage >= 100
+                val milestoneShape = if (goalReached) MaterialShapes.Sunny.toShape() else MaterialShapes.Cookie7Sided.toShape()
+                val milestoneBg by animateColorAsState(
+                    targetValue = if (goalReached) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                    label = "stepMilestoneBg"
+                )
+                val milestoneTint by animateColorAsState(
+                    targetValue = if (goalReached) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                    label = "stepMilestoneTint"
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = formattedSteps,
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontFamily = com.zenzeros.kimon.ui.theme.LocalAppFonts.current.topBarTitle,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 38.sp,
-                            letterSpacing = (-0.8).sp
-                        ),
-                        color = MaterialTheme.colorScheme.primary,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Box(
+                        modifier = Modifier.size(196.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = stringResource(R.string.label_steps),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        CircularWavyProgressIndicator(
+                            progress = { animatedProgress },
+                            modifier = Modifier.size(184.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+                            stroke = ringStroke,
+                            trackStroke = trackStroke,
+                            amplitude = { p -> if (p > 0.02f) 1f else 0f },
+                            wavelength = 36.dp
                         )
 
-                        Text(
-                            text = "•",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(milestoneShape)
+                                    .background(milestoneBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_steps),
+                                    contentDescription = null,
+                                    tint = milestoneTint,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
 
-                        Text(
-                            text = "$goalPercentage% of $formattedGoal goal",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = if (goalPercentage >= 100) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-                        )
+                            Text(
+                                text = formattedSteps,
+                                style = MaterialTheme.typography.displaySmallEmphasized.copy(
+                                    fontFamily = com.zenzeros.kimon.ui.theme.LocalAppFonts.current.topBarTitle,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 34.sp,
+                                    letterSpacing = (-0.8).sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = MaterialTheme.colorScheme.primary,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Text(
+                                text = "of $formattedGoal",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    // Expressive Wavy Progress Bar
-                    val progressFraction = if (goal > 0) (steps.toFloat() / goal.toFloat()).coerceIn(0f, 1f) else 0f
-                    val animatedProgress by animateFloatAsState(
-                        targetValue = progressFraction,
-                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
-                        label = "stepGoalWavyProgress"
-                    )
-
-                    LinearWavyProgressIndicator(
-                        progress = { animatedProgress },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
-                    )
                 }
 
                 Spacer(modifier = Modifier.height(2.dp))

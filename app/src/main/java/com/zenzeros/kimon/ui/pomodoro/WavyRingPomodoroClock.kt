@@ -75,7 +75,7 @@ fun WavyRingPomodoroClock(
 
         Text(
             text = formatted,
-            style = MaterialTheme.typography.displayLarge.copy(
+            style = MaterialTheme.typography.displayLargeEmphasized.copy(
                 fontFamily = LocalAppFonts.current.topBarTitle,
                 fontWeight = FontWeight.Bold,
                 fontSize = 62.sp,

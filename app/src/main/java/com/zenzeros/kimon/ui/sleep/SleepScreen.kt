@@ -3,8 +3,17 @@
 package com.zenzeros.kimon.ui.sleep
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -26,17 +35,18 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +83,6 @@ fun SleepScreen(
     showStepCounter: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val haptic = LocalHapticFeedback.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
 
@@ -89,15 +98,6 @@ fun SleepScreen(
         else selectedDate.format(DateTimeFormatter.ISO_LOCAL_DATE)
     }
 
-    val dayOfWeek = remember(selectedDate, isSelectedDayToday) {
-        if (isSelectedDayToday) "TODAY"
-        else selectedDate.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).uppercase()
-    }
-
-    val formattedDate = remember(selectedDate) {
-        selectedDate.format(DateTimeFormatter.ofPattern("MM / dd", Locale.getDefault()))
-    }
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -109,14 +109,8 @@ fun SleepScreen(
 
         // Navigation Header: [ Left: Combined Day & Date Pill ] ... [ Right: ButtonGroup with < and > ]
         AnalyzeNavigationHeader(
-            onPreviousClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                viewModel.previousDay()
-            },
-            onNextClick = {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                viewModel.nextDay()
-            }
+            onPreviousClick = { viewModel.previousDay() },
+            onNextClick = { viewModel.nextDay() }
         ) {
             val navOffsetSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
             val navScaleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
@@ -211,7 +205,6 @@ fun SleepScreen(
                     val isDaySelected = state.selectedDate != null
                     val heroTitle = when {
                         state.selectedDayLabel != null -> "${state.selectedDayLabel} Sleep"
-                        activeSession != null -> "Last Night's Sleep"
                         else -> "Last Night's Sleep"
                     }
 
@@ -254,140 +247,169 @@ fun SleepScreen(
                         }
                     )
 
-                    if (activeSession != null) {
-                        val durationMinutes = state.displayedDurationMinutes
-                        val startMs = state.displayedStartTimeEpochMs ?: activeSession.startTimeEpochMs
-                        val endMs = state.displayedEndTimeEpochMs ?: activeSession.endTimeEpochMs
+                    val sleepEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                    val sleepSpatial = spring<IntOffset>(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                    AnimatedContent(
+                        targetState = Triple(selectedDate, activeSession, state.displayedDurationMinutes),
+                        contentKey = { it.first },
+                        transitionSpec = {
+                            val dir = if (targetState.first > initialState.first) 1 else -1
+                            (fadeIn(sleepEffects) + slideInHorizontally(sleepSpatial) { dir * (it / 8) }) togetherWith
+                                (fadeOut(sleepEffects) + slideOutHorizontally(sleepSpatial) { -dir * (it / 8) })
+                        },
+                        label = "sleepCardTransition"
+                    ) { (_, animatedSession, durationMinutes) ->
+                        if (animatedSession != null) {
+                            val startMs = animatedSession.startTimeEpochMs
+                            val endMs = animatedSession.endTimeEpochMs
 
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = SleepViewModel.formatDuration(durationMinutes),
-                                style = MaterialTheme.typography.displaySmall.copy(
-                                    fontFamily = com.zenzeros.kimon.ui.theme.LocalAppFonts.current.topBarTitle,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 38.sp,
-                                    letterSpacing = (-0.8).sp
-                                ),
-                                color = MaterialTheme.colorScheme.primary,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = SleepViewModel.formatDuration(durationMinutes),
+                                        style = MaterialTheme.typography.displaySmallEmphasized.copy(
+                                            fontFamily = com.zenzeros.kimon.ui.theme.LocalAppFonts.current.topBarTitle,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 40.sp,
+                                            letterSpacing = (-0.8).sp,
+                                            fontFeatureSettings = "tnum"
+                                        ),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
 
-                            val goalPercentage = ((durationMinutes.toFloat() / state.sleepGoalMinutes.toFloat()) * 100).toInt()
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    val goalPercentage = ((durationMinutes.toFloat() / state.sleepGoalMinutes.toFloat()) * 100).toInt()
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Time Asleep",
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Medium
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+
+                                        Text(
+                                            text = "•",
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                        )
+
+                                        Text(
+                                            text = "$goalPercentage% of ${SleepViewModel.formatDuration(state.sleepGoalMinutes.toLong())} goal",
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            ),
+                                            color = if (goalPercentage >= 90) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(2.dp))
+
+                                    // Expressive Wavy Progress Bar
+                                    val progressFraction = (durationMinutes.toFloat() / state.sleepGoalMinutes.toFloat()).coerceIn(0f, 1f)
+                                    val animatedProgress by animateFloatAsState(
+                                        targetValue = progressFraction,
+                                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                                        label = "sleepGoalWavyProgress"
+                                    )
+
+                                    LinearWavyProgressIndicator(
+                                        progress = { animatedProgress },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
+                                    )
+                                }
+
+                                // Schedule Breakdown (Bedtime -> Wake Up)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Max),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    MetricTileCard(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight(),
+                                        shape = horizontalSegmentedShape(index = 0, count = 2),
+                                        icon = R.drawable.ic_moon,
+                                        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        iconBg = MaterialTheme.colorScheme.secondaryContainer,
+                                        valueColor = MaterialTheme.colorScheme.onSurface,
+                                        label = stringResource(R.string.sleep_bedtime),
+                                        value = Instant.ofEpochMilli(startMs).atZone(zone).format(timeFormatter)
+                                    )
+
+                                    MetricTileCard(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight(),
+                                        shape = horizontalSegmentedShape(index = 1, count = 2),
+                                        icon = R.drawable.ic_sunrise,
+                                        iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        iconBg = MaterialTheme.colorScheme.tertiaryContainer,
+                                        valueColor = MaterialTheme.colorScheme.onSurface,
+                                        label = stringResource(R.string.sleep_wake_up),
+                                        value = Instant.ofEpochMilli(endMs).atZone(zone).format(timeFormatter)
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(MaterialShapes.Cookie7Sided.toShape())
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_moon),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
                                 Text(
-                                    text = "Time Asleep",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Medium
+                                    text = if (isDaySelected) "No sleep recorded for this day" else "No sleep recorded for last night",
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                 )
-
                                 Text(
-                                    text = "•",
+                                    text = if (isDaySelected) "Tap another day or the active day pill to reset" else "Use the arrows above to view past sleep",
                                     style = MaterialTheme.typography.bodySmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
+                                        fontSize = 12.sp
                                     ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                                )
-
-                                Text(
-                                    text = "$goalPercentage% of ${SleepViewModel.formatDuration(state.sleepGoalMinutes.toLong())} goal",
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = if (goalPercentage >= 90) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                 )
                             }
-
-                            Spacer(modifier = Modifier.height(2.dp))
-
-                            // Expressive Wavy Progress Bar
-                            val progressFraction = (durationMinutes.toFloat() / state.sleepGoalMinutes.toFloat()).coerceIn(0f, 1f)
-                            val animatedProgress by animateFloatAsState(
-                                targetValue = progressFraction,
-                                animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
-                                label = "sleepGoalWavyProgress"
-                            )
-
-                            LinearWavyProgressIndicator(
-                                progress = { animatedProgress },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(2.dp))
-
-                        // Schedule Breakdown (Bedtime -> Wake Up)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            MetricTileCard(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                shape = horizontalSegmentedShape(index = 0, count = 2),
-                                icon = R.drawable.ic_moon,
-                                iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                iconBg = MaterialTheme.colorScheme.secondaryContainer,
-                                valueColor = MaterialTheme.colorScheme.onSurface,
-                                label = stringResource(R.string.sleep_bedtime),
-                                value = Instant.ofEpochMilli(startMs).atZone(zone).format(timeFormatter)
-                            )
-
-                            MetricTileCard(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                                shape = horizontalSegmentedShape(index = 1, count = 2),
-                                icon = R.drawable.ic_sunrise,
-                                iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                iconBg = MaterialTheme.colorScheme.tertiaryContainer,
-                                valueColor = MaterialTheme.colorScheme.onSurface,
-                                label = stringResource(R.string.sleep_wake_up),
-                                value = Instant.ofEpochMilli(endMs).atZone(zone).format(timeFormatter)
-                            )
-                        }
-
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = if (isDaySelected) "No sleep recorded for this day" else "No sleep recorded for last night",
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
-                            Text(
-                                text = if (isDaySelected) "Tap another day or the active day pill to reset" else "Use the arrows above to view past sleep",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                            )
                         }
                     }
                 }

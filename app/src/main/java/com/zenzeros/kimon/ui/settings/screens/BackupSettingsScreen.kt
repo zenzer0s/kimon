@@ -6,7 +6,14 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,25 +27,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +65,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
@@ -64,7 +73,6 @@ import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.settings.BackupUiEvent
 import com.zenzeros.kimon.ui.settings.BackupViewModel
 import com.zenzeros.kimon.ui.theme.CustomColors.listItemColors
-import com.zenzeros.kimon.ui.theme.CustomColors.topBarColors
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.segmentedListItemShapes
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.singleListItemShape
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
@@ -85,6 +93,7 @@ fun BackupSettingsScreen(
     )
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
+    val isBusy by backupViewModel.isBusy.collectAsStateWithLifecycle()
 
     var showRestoreModeDialog by remember { mutableStateOf(false) }
     var replaceExistingOnRestore by remember { mutableStateOf(true) }
@@ -134,18 +143,19 @@ fun BackupSettingsScreen(
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    Scaffold(
-        topBar = {
-            KimonSettingsTopAppBar(
-                title = stringResource(R.string.settings_section_data),
-                subtitle = "Export, restore & reset data",
-                onBack = onBack,
-                scrollBehavior = scrollBehavior
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                KimonSettingsTopAppBar(
+                    title = stringResource(R.string.settings_section_data),
+                    subtitle = "Export, restore & reset data",
+                    onBack = onBack,
+                    scrollBehavior = scrollBehavior
+                )
+            },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxSize()
+        ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -353,6 +363,28 @@ fun BackupSettingsScreen(
         }
     }
 
+        AnimatedVisibility(
+            visible = isBusy,
+            enter = fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+            exit = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                ContainedLoadingIndicator()
+            }
+        }
+    }
+
     // Restore Mode Selection Dialog (Replace vs Merge)
     if (showRestoreModeDialog && pendingRestoreUri != null) {
         AlertDialog(
@@ -370,54 +402,71 @@ fun BackupSettingsScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Option 1: Replace All
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { replaceExistingOnRestore = true }
-                    ) {
-                        RadioButton(
-                            selected = replaceExistingOnRestore,
-                            onClick = { replaceExistingOnRestore = true }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val options = listOf(
+                        Triple(
+                            true,
+                            stringResource(R.string.backup_restore_replace),
+                            stringResource(R.string.backup_restore_replace_desc)
+                        ),
+                        Triple(
+                            false,
+                            stringResource(R.string.backup_restore_merge),
+                            stringResource(R.string.backup_restore_merge_desc)
                         )
-                        Column {
-                            Text(
-                                text = stringResource(R.string.backup_restore_replace),
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
-                            )
-                            Text(
-                                text = stringResource(R.string.backup_restore_replace_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    )
+                    options.forEachIndexed { index, (isReplaceOption, titleText, descText) ->
+                        val selected = replaceExistingOnRestore == isReplaceOption
+                        val badgeBg by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "restoreOptionBg$index"
+                        )
+                        val badgeBorder by animateColorAsState(
+                            targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                            label = "restoreOptionBorder$index"
+                        )
+                        val badgeShape = if (selected) MaterialShapes.Cookie7Sided.toShape() else CircleShape
 
-                    // Option 2: Merge with Existing
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { replaceExistingOnRestore = false }
-                    ) {
-                        RadioButton(
-                            selected = !replaceExistingOnRestore,
-                            onClick = { replaceExistingOnRestore = false }
-                        )
-                        Column {
-                            Text(
-                                text = stringResource(R.string.backup_restore_merge),
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
-                            )
-                            Text(
-                                text = stringResource(R.string.backup_restore_merge_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        SegmentedListItem(
+                            leadingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(badgeShape)
+                                        .background(badgeBg)
+                                        .border(BorderStroke(2.dp, badgeBorder), badgeShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_check),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            shapes = segmentedListItemShapes(index, options.size),
+                            colors = listItemColors,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                replaceExistingOnRestore = isReplaceOption
+                            }
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = titleText,
+                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                                Text(
+                                    text = descText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -425,13 +474,15 @@ fun BackupSettingsScreen(
             confirmButton = {
                 FilledTonalButton(
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val uri = pendingRestoreUri
                         showRestoreModeDialog = false
                         pendingRestoreUri = null
                         if (uri != null) {
                             backupViewModel.importBackup(uri = uri, replaceExisting = replaceExistingOnRestore)
                         }
-                    }
+                    },
+                    shapes = ButtonDefaults.shapes()
                 ) {
                     Text(stringResource(R.string.backup_restore_title))
                 }
@@ -481,9 +532,11 @@ fun BackupSettingsScreen(
             confirmButton = {
                 FilledTonalButton(
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         showResetConfirmDialog = false
                         backupViewModel.clearAllData()
                     },
+                    shapes = ButtonDefaults.shapes(),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer
