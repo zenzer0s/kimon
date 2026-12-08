@@ -101,6 +101,14 @@
     <string name="timer_restart">Restart</string>
     <string name="timer_skip">Skip to next mode</string>
     <string name="nav_show_tabs">Show tabs</string>
+    <string name="sidebar_open">Open navigation</string>
+    <string name="sidebar_spaces">Spaces</string>
+    <string name="sidebar_habits">Habits</string>
+    <string name="sidebar_coming_soon">Soon</string>
+    <string name="sidebar_sign_in">Sign in</string>
+    <string name="sidebar_sign_in_desc">Sync with Google</string>
+    <string name="sidebar_focus_desc">Timer, analytics &amp; plan</string>
+    <string name="sidebar_sleep_desc">Sleep &amp; daily steps</string>
 
     <!-- Notifications -->
     <string name="notification_timer_title">Kimon Pomodoro</string>

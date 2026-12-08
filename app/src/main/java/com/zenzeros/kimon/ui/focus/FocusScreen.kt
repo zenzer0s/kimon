@@ -3,6 +3,7 @@
 package com.zenzeros.kimon.ui.focus
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -32,15 +33,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,7 +65,6 @@ import com.zenzeros.kimon.ui.pomodoro.FlipCardPomodoroClock
 import com.zenzeros.kimon.ui.pomodoro.PomodoroMode
 import com.zenzeros.kimon.ui.pomodoro.TimerStatus
 import com.zenzeros.kimon.ui.pomodoro.WavyRingPomodoroClock
-import com.zenzeros.kimon.ui.theme.CustomColors
 
 @Composable
 fun FocusScreen(
@@ -82,7 +79,6 @@ fun FocusScreen(
     onSelectTag: (TagEntity?) -> Unit = {},
     onCreateTag: (name: String, colorHex: String) -> Unit = { _, _ -> },
     onDeleteTag: (TagEntity) -> Unit = {},
-    onSelectMode: (PomodoroMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isRunning = timerStatus == TimerStatus.RUNNING
@@ -138,62 +134,21 @@ fun FocusScreen(
     ) {
         Spacer(modifier = Modifier.height(6.dp))
 
-        // 0. Expressive Mode Switcher (Connected ButtonGroup when IDLE, Live Pulsing Pill when Active)
+        // 0. Subtle Live Mode Pill (Visible when active or queued on a break; fixed height avoids clock jump)
         val modeSpatial = spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMedium
         )
         val modeEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-        AnimatedContent(
-            targetState = isTimerActive,
-            transitionSpec = {
-                (fadeIn(modeEffects) + scaleIn(modeSpatial, initialScale = 0.94f)) togetherWith
-                    (fadeOut(modeEffects) + scaleOut(modeSpatial, targetScale = 0.94f))
-            },
-            label = "modeHeaderTransition"
-        ) { active ->
-            if (!active) {
-                val modes = listOf(
-                    PomodoroMode.FOCUS to "Focus",
-                    PomodoroMode.SHORT_BREAK to "Short",
-                    PomodoroMode.LONG_BREAK to "Long"
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    modes.forEachIndexed { idx, (mode, label) ->
-                        ToggleButton(
-                            checked = currentMode == mode,
-                            onCheckedChange = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectMode(mode)
-                            },
-                            shapes = when (idx) {
-                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                            },
-                            colors = ToggleButtonDefaults.toggleButtonColors(
-                                containerColor = CustomColors.cardContainerColor,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                checkedContainerColor = MaterialTheme.colorScheme.primary,
-                                checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                            ),
-                            border = if (currentMode == mode) null else CustomColors.cardBorder
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.SemiBold
-                                ),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            } else {
+        Box(
+            modifier = Modifier.height(34.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isTimerActive || currentMode != PomodoroMode.FOCUS,
+                enter = fadeIn(modeEffects) + scaleIn(modeSpatial, initialScale = 0.94f),
+                exit = fadeOut(modeEffects) + scaleOut(modeSpatial, targetScale = 0.94f)
+            ) {
                 Surface(
                     shape = CircleShape,
                     color = modePillBg,
