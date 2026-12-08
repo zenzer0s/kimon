@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.zenzeros.kimon.data.local.KimonDatabase
 import com.zenzeros.kimon.data.local.entity.FocusSessionEntity
+import com.zenzeros.kimon.data.local.entity.HabitEntity
+import com.zenzeros.kimon.data.local.entity.HabitLogEntity
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
 import com.zenzeros.kimon.data.local.entity.StepRecordEntity
 import com.zenzeros.kimon.data.local.entity.TagEntity
@@ -95,6 +97,29 @@ class BackupRepository(
             )
         }
 
+        val habits = database.habitDao().getAllHabitsList().map { entity ->
+            HabitBackup(
+                id = entity.id,
+                title = entity.title,
+                iconName = entity.iconName,
+                targetCount = entity.targetCount,
+                unit = entity.unit,
+                scheduleDaysMask = entity.scheduleDaysMask,
+                isArchived = entity.isArchived,
+                displayOrder = entity.displayOrder,
+                createdAtEpochMs = entity.createdAtEpochMs
+            )
+        }
+
+        val habitLogs = database.habitDao().getAllLogsList().map { entity ->
+            HabitLogBackup(
+                habitId = entity.habitId,
+                dateString = entity.dateString,
+                completedCount = entity.completedCount,
+                updatedAtEpochMs = entity.updatedAtEpochMs
+            )
+        }
+
         val settings = KimonSettingsBackup(
             workDurationMinutes = userSettingsRepository.workDurationMinutes.first(),
             shortBreakMinutes = userSettingsRepository.shortBreakMinutes.first(),
@@ -140,7 +165,9 @@ class BackupRepository(
             focusSessions = focusSessions,
             tasks = tasks,
             sleepSessions = sleepSessions,
-            stepRecords = stepRecords
+            stepRecords = stepRecords,
+            habits = habits,
+            habitLogs = habitLogs
         )
     }
 
@@ -174,6 +201,8 @@ class BackupRepository(
                 database.taskDao().deleteAllTasks()
                 database.sleepSessionDao().deleteAllSessions()
                 database.stepRecordDao().deleteAll()
+                database.habitDao().deleteAllLogs()
+                database.habitDao().deleteAllHabits()
                 database.tagDao().deleteAllTags()
             }
 
@@ -287,6 +316,63 @@ class BackupRepository(
                 }
                 database.stepRecordDao().insertAll(stepRecordsToInsert)
             }
+
+            // Restore habits & habit logs
+            if (backup.habits.isNotEmpty()) {
+                val habitIdMap = mutableMapOf<Long, Long>()
+                if (replaceExisting) {
+                    val habitsToInsert = backup.habits.map { h ->
+                        HabitEntity(
+                            id = h.id,
+                            title = h.title,
+                            iconName = h.iconName,
+                            targetCount = h.targetCount.coerceAtLeast(1),
+                            unit = h.unit,
+                            scheduleDaysMask = if (h.scheduleDaysMask == 0) HabitEntity.ALL_DAYS_MASK else h.scheduleDaysMask,
+                            isArchived = h.isArchived,
+                            displayOrder = h.displayOrder,
+                            createdAtEpochMs = if (h.createdAtEpochMs > 0) h.createdAtEpochMs else System.currentTimeMillis()
+                        )
+                    }
+                    database.habitDao().insertHabits(habitsToInsert)
+                    val logsToInsert = backup.habitLogs.map { l ->
+                        HabitLogEntity(
+                            habitId = l.habitId,
+                            dateString = l.dateString,
+                            completedCount = l.completedCount,
+                            updatedAtEpochMs = if (l.updatedAtEpochMs > 0) l.updatedAtEpochMs else System.currentTimeMillis()
+                        )
+                    }
+                    database.habitDao().insertLogs(logsToInsert)
+                } else {
+                    backup.habits.forEach { h ->
+                        val newId = database.habitDao().insertHabit(
+                            HabitEntity(
+                                id = 0,
+                                title = h.title,
+                                iconName = h.iconName,
+                                targetCount = h.targetCount.coerceAtLeast(1),
+                                unit = h.unit,
+                                scheduleDaysMask = if (h.scheduleDaysMask == 0) HabitEntity.ALL_DAYS_MASK else h.scheduleDaysMask,
+                                isArchived = h.isArchived,
+                                displayOrder = h.displayOrder,
+                                createdAtEpochMs = if (h.createdAtEpochMs > 0) h.createdAtEpochMs else System.currentTimeMillis()
+                            )
+                        )
+                        if (h.id > 0) habitIdMap[h.id] = newId
+                    }
+                    val mappedLogs = backup.habitLogs.mapNotNull { l ->
+                        val mappedId = habitIdMap[l.habitId] ?: return@mapNotNull null
+                        HabitLogEntity(
+                            habitId = mappedId,
+                            dateString = l.dateString,
+                            completedCount = l.completedCount,
+                            updatedAtEpochMs = if (l.updatedAtEpochMs > 0) l.updatedAtEpochMs else System.currentTimeMillis()
+                        )
+                    }
+                    database.habitDao().insertLogs(mappedLogs)
+                }
+            }
             } // end withTransaction
 
             val todayStr = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
@@ -341,6 +427,7 @@ class BackupRepository(
                     tasksRestored = backup.tasks.size,
                     sleepSessionsRestored = backup.sleepSessions.size,
                     stepRecordsRestored = backup.stepRecords.size,
+                    habitsRestored = backup.habits.size,
                     settingsRestored = backup.settings != null
                 )
             )
@@ -378,6 +465,8 @@ class BackupRepository(
                 database.taskDao().deleteAllTasks()
                 database.sleepSessionDao().deleteAllSessions()
                 database.stepRecordDao().deleteAll()
+                database.habitDao().deleteAllLogs()
+                database.habitDao().deleteAllHabits()
                 database.tagDao().deleteAllTags()
             }
             userSettingsRepository.clearAllSettings()

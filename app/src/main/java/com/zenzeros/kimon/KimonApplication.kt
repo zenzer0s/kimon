@@ -2,6 +2,7 @@ package com.zenzeros.kimon
 
 import android.app.Application
 import com.zenzeros.kimon.data.local.KimonDatabase
+import com.zenzeros.kimon.data.repository.HabitRepository
 import com.zenzeros.kimon.data.repository.SessionRepository
 import com.zenzeros.kimon.data.repository.TagRepository
 import com.zenzeros.kimon.data.repository.TaskRepository
@@ -24,6 +25,7 @@ class KimonApplication : Application() {
     val sessionRepository by lazy { SessionRepository(database.focusSessionDao(), this) }
     val tagRepository by lazy { TagRepository(database.tagDao()) }
     val taskRepository by lazy { TaskRepository(database.taskDao()) }
+    val habitRepository by lazy { HabitRepository(database.habitDao()) }
     val userSettingsRepository by lazy { UserSettingsRepository(this) }
 
     val sleepMonitorManager by lazy { com.zenzeros.kimon.service.sleep.SleepMonitorManager(this, applicationScope) }

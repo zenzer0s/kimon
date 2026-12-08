@@ -109,6 +109,10 @@
     <string name="sidebar_sign_in_desc">Sync with Google</string>
     <string name="sidebar_focus_desc">Timer, analytics &amp; plan</string>
     <string name="sidebar_sleep_desc">Sleep &amp; daily steps</string>
+    <string name="sidebar_habits_desc">Daily streaks &amp; consistency</string>
+    <string name="tab_habits">Habits</string>
+    <string name="tab_habit_insights">Insights</string>
+    <string name="habit_action_add">Add habit</string>
 
     <!-- Notifications -->
     <string name="notification_timer_title">Kimon Pomodoro</string>

@@ -12,7 +12,9 @@ data class KimonBackup(
     val focusSessions: List<FocusSessionBackup> = emptyList(),
     val tasks: List<TaskBackup> = emptyList(),
     val sleepSessions: List<SleepSessionBackup> = emptyList(),
-    val stepRecords: List<StepRecordBackup> = emptyList()
+    val stepRecords: List<StepRecordBackup> = emptyList(),
+    val habits: List<HabitBackup> = emptyList(),
+    val habitLogs: List<HabitLogBackup> = emptyList()
 )
 
 @Serializable
@@ -103,11 +105,33 @@ data class StepRecordBackup(
     val updatedAtEpochMs: Long = 0
 )
 
+@Serializable
+data class HabitBackup(
+    val id: Long = 0,
+    val title: String,
+    val iconName: String = "ic_streak",
+    val targetCount: Int = 1,
+    val unit: String = "",
+    val scheduleDaysMask: Int = 127,
+    val isArchived: Boolean = false,
+    val displayOrder: Int = 0,
+    val createdAtEpochMs: Long = 0
+)
+
+@Serializable
+data class HabitLogBackup(
+    val habitId: Long,
+    val dateString: String,
+    val completedCount: Int,
+    val updatedAtEpochMs: Long = 0
+)
+
 data class RestoreSummary(
     val focusSessionsRestored: Int,
     val tagsRestored: Int,
     val tasksRestored: Int,
     val sleepSessionsRestored: Int,
     val stepRecordsRestored: Int = 0,
+    val habitsRestored: Int = 0,
     val settingsRestored: Boolean
 )

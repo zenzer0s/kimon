@@ -33,5 +33,16 @@ object KimonMigrations {
         )
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_5_6, MIGRATION_6_7)
+    private val MIGRATION_7_8 = Migration(7, 8) { db ->
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `habits` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `iconName` TEXT NOT NULL, `targetCount` INTEGER NOT NULL, `unit` TEXT NOT NULL, `scheduleDaysMask` INTEGER NOT NULL, `isArchived` INTEGER NOT NULL, `displayOrder` INTEGER NOT NULL, `createdAtEpochMs` INTEGER NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `habit_logs` (`habitId` INTEGER NOT NULL, `dateString` TEXT NOT NULL, `completedCount` INTEGER NOT NULL, `updatedAtEpochMs` INTEGER NOT NULL, PRIMARY KEY(`habitId`, `dateString`), FOREIGN KEY(`habitId`) REFERENCES `habits`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_habit_logs_habitId` ON `habit_logs` (`habitId`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_habit_logs_dateString` ON `habit_logs` (`dateString`)")
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
 }

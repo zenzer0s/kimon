@@ -50,7 +50,8 @@ import com.zenzeros.kimon.ui.theme.LocalAppFonts
 
 enum class KimonWorkspace {
     FOCUS,
-    SLEEP
+    SLEEP,
+    HABITS
 }
 
 @Composable
@@ -61,7 +62,6 @@ fun KimonSidebarSheet(
     onSelectWorkspace: (KimonWorkspace) -> Unit,
     onOpenSettings: () -> Unit,
     onProfileClick: () -> Unit,
-    onHabitsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -215,32 +215,15 @@ fun KimonSidebarSheet(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // 4. Habits Preview (Coming Soon)
+            // 4. Habits Space
             SidebarWorkspaceItem(
-                iconRes = R.drawable.ic_streak,
+                iconRes = R.drawable.ic_habit_streak,
                 title = stringResource(R.string.sidebar_habits),
-                subtitle = null,
-                selected = false,
-                enabledAlpha = 0.62f,
+                subtitle = stringResource(R.string.sidebar_habits_desc),
+                selected = activeWorkspace == KimonWorkspace.HABITS,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onHabitsClick()
-                },
-                trailing = {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest
-                    ) {
-                        Text(
-                            text = stringResource(R.string.sidebar_coming_soon),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 10.5.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
-                    }
+                    onSelectWorkspace(KimonWorkspace.HABITS)
                 }
             )
 

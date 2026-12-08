@@ -111,6 +111,9 @@ import com.zenzeros.kimon.ui.components.expressiveForwardNavTransition
 import com.zenzeros.kimon.ui.components.expressivePopNavTransition
 import com.zenzeros.kimon.ui.components.expressiveTopLevelTransition
 import com.zenzeros.kimon.ui.focus.FocusScreen
+import com.zenzeros.kimon.ui.habit.HabitStatsScreen
+import com.zenzeros.kimon.ui.habit.HabitTodayScreen
+import com.zenzeros.kimon.ui.habit.HabitViewModel
 import com.zenzeros.kimon.ui.navigation.KimonNavKey
 import com.zenzeros.kimon.ui.plan.PlanScreen
 import com.zenzeros.kimon.ui.pomodoro.PomodoroViewModel
@@ -134,6 +137,7 @@ import kotlinx.coroutines.launch
 private enum class CompanionFabMode {
     NONE,
     ADD_TASK,
+    ADD_HABIT,
     TIMER_START,
     TIMER_PAUSE,
     TIMER_RESUME
@@ -144,7 +148,9 @@ private enum class KimonTab(val titleRes: Int, val iconRes: Int) {
     ANALYZE(R.string.tab_analyze, R.drawable.ic_analyze),
     PLAN(R.string.tab_plan, R.drawable.ic_plan),
     SLEEP(R.string.tab_sleep, R.drawable.ic_moon),
-    STEPS(R.string.tab_steps, R.drawable.ic_steps)
+    STEPS(R.string.tab_steps, R.drawable.ic_steps),
+    HABITS(R.string.tab_habits, R.drawable.ic_habit_streak),
+    HABIT_STATS(R.string.tab_habit_insights, R.drawable.ic_analyze)
 }
 
 @Composable
@@ -178,6 +184,10 @@ fun KimonApp(
         )
     )
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+
+    val habitViewModel: HabitViewModel = viewModel(
+        factory = HabitViewModel.Factory(habitRepository = kimonApp.habitRepository)
+    )
 
     if (!settingsState.isLoaded) return
     SideEffect { onContentReady() }
@@ -226,28 +236,39 @@ fun KimonApp(
         }
     }
 
-    // Workspace-scoped tabs: Focus space [Focus, Analyze, Plan] & Sleep space [Sleep, Steps]
+    // Workspace-scoped tabs: Focus [Focus, Analyze, Plan], Sleep [Sleep, Steps], Habits [Habits, Insights]
     var activeWorkspace by remember { mutableStateOf(KimonWorkspace.FOCUS) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     val focusTabs = remember { listOf(KimonTab.FOCUS, KimonTab.ANALYZE, KimonTab.PLAN) }
     val sleepTabs = remember { listOf(KimonTab.SLEEP, KimonTab.STEPS) }
-    val enabledTabs = if (activeWorkspace == KimonWorkspace.FOCUS) focusTabs else sleepTabs
+    val habitTabs = remember { listOf(KimonTab.HABITS, KimonTab.HABIT_STATS) }
+    val enabledTabs = when (activeWorkspace) {
+        KimonWorkspace.FOCUS -> focusTabs
+        KimonWorkspace.SLEEP -> sleepTabs
+        KimonWorkspace.HABITS -> habitTabs
+    }
 
     var focusTabIndex by remember { mutableIntStateOf(0) }
     var sleepTabIndex by remember { mutableIntStateOf(0) }
+    var habitTabIndex by remember { mutableIntStateOf(0) }
     val tabStateHolder = rememberSaveableStateHolder()
 
-    val selectedTabIndex = if (activeWorkspace == KimonWorkspace.FOCUS) focusTabIndex else sleepTabIndex
+    val selectedTabIndex = when (activeWorkspace) {
+        KimonWorkspace.FOCUS -> focusTabIndex
+        KimonWorkspace.SLEEP -> sleepTabIndex
+        KimonWorkspace.HABITS -> habitTabIndex
+    }
     val activeTab = enabledTabs.getOrNull(selectedTabIndex) ?: enabledTabs.first()
     val setSelectedTabIndex: (Int) -> Unit = { newIndex ->
-        if (activeWorkspace == KimonWorkspace.FOCUS) {
-            focusTabIndex = newIndex
-        } else {
-            sleepTabIndex = newIndex
+        when (activeWorkspace) {
+            KimonWorkspace.FOCUS -> focusTabIndex = newIndex
+            KimonWorkspace.SLEEP -> sleepTabIndex = newIndex
+            KimonWorkspace.HABITS -> habitTabIndex = newIndex
         }
     }
     var isPlanAddingTask by remember { mutableStateOf(false) }
+    var isHabitAdding by remember { mutableStateOf(false) }
 
     // Handle deep-link navigation requests (e.g. from a notification tap)
     LaunchedEffect(navTarget) {
@@ -399,9 +420,6 @@ fun KimonApp(
                         },
                         onProfileClick = {
                             Toast.makeText(context, "Google Sign-In coming soon", Toast.LENGTH_SHORT).show()
-                        },
-                        onHabitsClick = {
-                            Toast.makeText(context, "Habit Tracker coming soon", Toast.LENGTH_SHORT).show()
                         }
                     )
                 }
@@ -526,6 +544,15 @@ fun KimonApp(
                                                 focusTabIndex = 0
                                             }
                                         )
+                                        KimonTab.HABITS -> HabitTodayScreen(
+                                            viewModel = habitViewModel,
+                                            isAddingHabit = isHabitAdding,
+                                            onOpenAddHabit = { isHabitAdding = true },
+                                            onDismissAddHabit = { isHabitAdding = false }
+                                        )
+                                        KimonTab.HABIT_STATS -> HabitStatsScreen(
+                                            viewModel = habitViewModel
+                                        )
                                     }
                                 }
                             }
@@ -576,6 +603,7 @@ fun KimonApp(
                     val currentTab = enabledTabs.getOrNull(selectedTabIndex)
                     val isOnFocusTab = currentTab == KimonTab.FOCUS
                     val isOnPlanTab = currentTab == KimonTab.PLAN
+                    val isOnHabitsTab = currentTab == KimonTab.HABITS
                     val isTimerRunning = pomodoroUiState.timerStatus == TimerStatus.RUNNING
                     val isTimerPaused = pomodoroUiState.timerStatus == TimerStatus.PAUSED
                     val isTimerActive = pomodoroUiState.timerStatus != TimerStatus.IDLE
@@ -591,10 +619,16 @@ fun KimonApp(
                             isPlanAddingTask = false
                         }
                     }
+                    LaunchedEffect(isOnHabitsTab, isSettingsOpen) {
+                        if (!isOnHabitsTab || isSettingsOpen) {
+                            isHabitAdding = false
+                        }
+                    }
 
                     val showTimerDock = isOnFocusTab && isTimerActive && !showNavOverride
                     val companionFabMode = when {
                         isOnPlanTab -> CompanionFabMode.ADD_TASK
+                        isOnHabitsTab -> CompanionFabMode.ADD_HABIT
                         isOnFocusTab && isTimerRunning -> CompanionFabMode.TIMER_PAUSE
                         isOnFocusTab && isTimerPaused -> CompanionFabMode.TIMER_RESUME
                         isOnFocusTab -> CompanionFabMode.TIMER_START
@@ -939,7 +973,8 @@ fun KimonApp(
                                 val displayedFabMode = lastVisibleFabMode
                                 val isRunningFab = displayedFabMode == CompanionFabMode.TIMER_PAUSE
                                 val iconState = when (displayedFabMode) {
-                                    CompanionFabMode.ADD_TASK -> MorphingActionIconState.ADD
+                                    CompanionFabMode.ADD_TASK,
+                                    CompanionFabMode.ADD_HABIT -> MorphingActionIconState.ADD
                                     CompanionFabMode.TIMER_PAUSE -> MorphingActionIconState.PAUSE
                                     CompanionFabMode.TIMER_START,
                                     CompanionFabMode.TIMER_RESUME,
@@ -951,7 +986,8 @@ fun KimonApp(
                                     targetValue = when {
                                         fabPressed -> 12.dp
                                         isRunningFab -> 16.dp
-                                        displayedFabMode == CompanionFabMode.ADD_TASK -> 18.dp
+                                        displayedFabMode == CompanionFabMode.ADD_TASK ||
+                                            displayedFabMode == CompanionFabMode.ADD_HABIT -> 18.dp
                                         else -> 28.dp
                                     },
                                     animationSpec = spring(
@@ -1017,6 +1053,7 @@ fun KimonApp(
                                         navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         when (displayedFabMode) {
                                             CompanionFabMode.ADD_TASK -> isPlanAddingTask = true
+                                            CompanionFabMode.ADD_HABIT -> isHabitAdding = true
                                             CompanionFabMode.TIMER_PAUSE -> pomodoroViewModel.pauseTimer()
                                             CompanionFabMode.TIMER_START,
                                             CompanionFabMode.TIMER_RESUME -> pomodoroViewModel.startTimer()
@@ -1043,12 +1080,13 @@ fun KimonApp(
                                             tint = fabContent,
                                             contentDescription = when (displayedFabMode) {
                                                 CompanionFabMode.ADD_TASK -> stringResource(R.string.plan_action_add_task)
+                                                CompanionFabMode.ADD_HABIT -> stringResource(R.string.habit_action_add)
                                                 CompanionFabMode.TIMER_PAUSE -> stringResource(R.string.timer_pause)
                                                 CompanionFabMode.TIMER_RESUME -> stringResource(R.string.timer_resume)
                                                 CompanionFabMode.TIMER_START,
                                                 CompanionFabMode.NONE -> stringResource(R.string.timer_start)
                                             },
-                                            isAddExpanded = isPlanAddingTask,
+                                            isAddExpanded = isPlanAddingTask || isHabitAdding,
                                             modifier = Modifier.size(24.dp)
                                         )
                                     }
