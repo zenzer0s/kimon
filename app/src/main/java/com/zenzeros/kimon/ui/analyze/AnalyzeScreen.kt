@@ -199,6 +199,7 @@ fun AnalyzeScreen(
                             selectedDate = selectedDay,
                             onPreviousDay = { viewModel.previousDay() },
                             onNextDay = { viewModel.nextDay() },
+                            onResetToToday = { viewModel.resetDayToToday() },
                             onNavigateToFocus = onNavigateToFocus
                         )
                     }

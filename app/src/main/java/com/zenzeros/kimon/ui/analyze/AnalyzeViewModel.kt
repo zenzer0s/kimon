@@ -83,6 +83,10 @@ class AnalyzeViewModel(
         }
     }
 
+    fun resetDayToToday() {
+        _selectedDay.value = LocalDate.now()
+    }
+
     fun previousDay() {
         _selectedDay.value = _selectedDay.value.minusDays(1)
     }
