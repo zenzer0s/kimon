@@ -8,6 +8,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-09
+
 ### Added
 - **Habit Tracker workspace** (Room v8): dedicated Habits & Insights tabs, daily check-ins, quantified targets with units, custom day-of-week schedules, 7-day strip, streak engine, 12-week heatmap, and JSON backup/restore support.
 - **Material 3 Expressive UI overhaul** across Focus, Analyze (`Overview`, `Day`, `Week`, `Year`), Plan, Sleep, Steps, and all Settings screens:
