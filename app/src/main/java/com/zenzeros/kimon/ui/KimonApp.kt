@@ -7,13 +7,16 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,6 +27,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -63,6 +68,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -489,11 +495,7 @@ fun KimonApp(
                                     onSelectTag = { tag -> pomodoroViewModel.selectTag(tag) },
                                     onCreateTag = { name, colorHex -> pomodoroViewModel.createTag(name, colorHex) },
                                     onDeleteTag = { tag -> pomodoroViewModel.deleteTag(tag) },
-                                    onSelectMode = { mode -> pomodoroViewModel.selectMode(mode) },
-                                    onSkipMode = { pomodoroViewModel.skipToNextMode() },
-                                    onStart = { pomodoroViewModel.startTimer() },
-                                    onPause = { pomodoroViewModel.pauseTimer() },
-                                    onRestart = { pomodoroViewModel.stopTimer() }
+                                    onSelectMode = { mode -> pomodoroViewModel.selectMode(mode) }
                                 )
                                 KimonTab.ANALYZE -> AnalyzeScreen(
                                     onNavigateToFocus = {
@@ -557,121 +559,406 @@ fun KimonApp(
                         .padding(bottom = 14.dp)
                 ) {
                     val navHaptic = LocalHapticFeedback.current
-                    HorizontalFloatingToolbar(
-                        expanded = true,
-                        colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
-                        expandedShadowElevation = 6.dp
+                    val currentTab = enabledTabs.getOrNull(selectedTabIndex)
+                    val isOnFocusTab = currentTab == KimonTab.FOCUS
+                    val isTimerRunning = pomodoroUiState.timerStatus == TimerStatus.RUNNING
+                    val isTimerPaused = pomodoroUiState.timerStatus == TimerStatus.PAUSED
+                    val isTimerActive = pomodoroUiState.timerStatus != TimerStatus.IDLE
+                    var showNavOverride by remember { mutableStateOf(false) }
+
+                    LaunchedEffect(isOnFocusTab, isTimerActive) {
+                        if (!isOnFocusTab || !isTimerActive) {
+                            showNavOverride = false
+                        }
+                    }
+
+                    val showTimerDock = isOnFocusTab && isTimerActive && !showNavOverride
+                    val showCompanionFab = isOnFocusTab || isTimerActive
+                    val dockRestartRotation = remember { Animatable(0f) }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        enabledTabs.forEachIndexed { index, tab ->
-                            val isSelected = selectedTabIndex == index
-                            val iconScale = remember(tab) { Animatable(1f) }
-                            val interactionSource = remember { MutableInteractionSource() }
-                            val isPressed by interactionSource.collectIsPressedAsState()
-                            val pillCorner by animateDpAsState(
-                                targetValue = if (isPressed) 14.dp else 24.dp,
-                                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-                                label = "dockPillCorner"
-                            )
-                            val pillHorizontalPadding by animateDpAsState(
-                                targetValue = if (isSelected) 16.dp else 12.dp,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
-                                label = "dockPillPadding"
-                            )
-                            val pillBg by animateColorAsState(
-                                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                label = "dockPillBg"
-                            )
-                            val pillContentColor by animateColorAsState(
-                                targetValue = if (isSelected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                },
-                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                label = "dockPillContent"
+                        HorizontalFloatingToolbar(
+                            expanded = true,
+                            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+                            expandedShadowElevation = 6.dp
+                        ) {
+                            val dockEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                            val dockSpatial = spring<Float>(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMedium
                             )
 
-                            Surface(
-                                onClick = {
-                                    navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    coroutineScope.launch {
-                                        iconScale.snapTo(0.88f)
-                                        iconScale.animateTo(
-                                            targetValue = 1f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMedium
-                                            )
-                                        )
-                                    }
-                                    if (!isSelected) {
-                                        selectedTabIndex = index
-                                        coroutineScope.launch {
-                                            mainTabPagerState.animateScrollToPage(
-                                                index,
-                                                animationSpec = spring(
+                            AnimatedContent(
+                                targetState = showTimerDock,
+                                transitionSpec = {
+                                    (fadeIn(dockEffects) + scaleIn(dockSpatial, initialScale = 0.94f)) togetherWith
+                                        (fadeOut(dockEffects) + scaleOut(dockSpatial, targetScale = 0.94f)) using
+                                        SizeTransform(
+                                            clip = false,
+                                            sizeAnimationSpec = { _, _ ->
+                                                spring(
                                                     dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow
+                                                    stiffness = Spring.StiffnessMedium
                                                 )
-                                            )
+                                            }
+                                        )
+                                },
+                                label = "floatingDockContent"
+                            ) { timerDock ->
+                                if (timerDock) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        val tabsInteraction = remember { MutableInteractionSource() }
+                                        val tabsPressed by tabsInteraction.collectIsPressedAsState()
+                                        val tabsCorner by animateDpAsState(
+                                            targetValue = if (tabsPressed) 14.dp else 22.dp,
+                                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                                            label = "dockTabsCorner"
+                                        )
+                                        Surface(
+                                            onClick = {
+                                                navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                showNavOverride = true
+                                            },
+                                            interactionSource = tabsInteraction,
+                                            shape = RoundedCornerShape(tabsCorner),
+                                            color = Color.Transparent,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.size(44.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_tabs),
+                                                    contentDescription = stringResource(R.string.nav_show_tabs),
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(horizontal = 4.dp)
+                                                .width(1.dp)
+                                                .height(22.dp)
+                                                .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f))
+                                        )
+
+                                        val restartInteraction = remember { MutableInteractionSource() }
+                                        val restartPressed by restartInteraction.collectIsPressedAsState()
+                                        val restartCorner by animateDpAsState(
+                                            targetValue = if (restartPressed) 14.dp else 22.dp,
+                                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                                            label = "dockRestartCorner"
+                                        )
+                                        Surface(
+                                            onClick = {
+                                                navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                coroutineScope.launch {
+                                                    dockRestartRotation.snapTo(0f)
+                                                    dockRestartRotation.animateTo(
+                                                        targetValue = -360f,
+                                                        animationSpec = spring(
+                                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                                            stiffness = Spring.StiffnessMediumLow
+                                                        )
+                                                    )
+                                                }
+                                                pomodoroViewModel.stopTimer()
+                                            },
+                                            interactionSource = restartInteraction,
+                                            shape = RoundedCornerShape(restartCorner),
+                                            color = Color.Transparent,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.size(44.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_restart),
+                                                    contentDescription = stringResource(R.string.timer_restart),
+                                                    modifier = Modifier
+                                                        .size(22.dp)
+                                                        .graphicsLayer {
+                                                            rotationZ = dockRestartRotation.value
+                                                        }
+                                                )
+                                            }
+                                        }
+
+                                        val skipInteraction = remember { MutableInteractionSource() }
+                                        val skipPressed by skipInteraction.collectIsPressedAsState()
+                                        val skipCorner by animateDpAsState(
+                                            targetValue = if (skipPressed) 14.dp else 22.dp,
+                                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                                            label = "dockSkipCorner"
+                                        )
+                                        Surface(
+                                            onClick = {
+                                                navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                pomodoroViewModel.skipToNextMode()
+                                            },
+                                            interactionSource = skipInteraction,
+                                            shape = RoundedCornerShape(skipCorner),
+                                            color = Color.Transparent,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.size(44.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_skip_next),
+                                                    contentDescription = stringResource(R.string.timer_skip),
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
                                         }
                                     }
-                                },
-                                interactionSource = interactionSource,
-                                shape = RoundedCornerShape(pillCorner),
-                                color = pillBg,
-                                contentColor = pillContentColor
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .height(44.dp)
-                                        .padding(horizontal = pillHorizontalPadding),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        painter = painterResource(tab.iconRes),
-                                        contentDescription = stringResource(tab.titleRes),
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .graphicsLayer {
-                                                scaleX = iconScale.value
-                                                scaleY = iconScale.value
-                                            }
-                                    )
-
-                                    AnimatedVisibility(
-                                        visible = isSelected,
-                                        enter = fadeIn(
-                                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()
-                                        ) + expandHorizontally(
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMedium
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        val compactDock = showCompanionFab && enabledTabs.size >= 5
+                                        enabledTabs.forEachIndexed { index, tab ->
+                                            val isSelected = selectedTabIndex == index
+                                            val iconScale = remember(tab) { Animatable(1f) }
+                                            val interactionSource = remember { MutableInteractionSource() }
+                                            val isPressed by interactionSource.collectIsPressedAsState()
+                                            val pillCorner by animateDpAsState(
+                                                targetValue = if (isPressed) 14.dp else 24.dp,
+                                                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                                                label = "dockPillCorner"
                                             )
-                                        ),
-                                        exit = fadeOut(
-                                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()
-                                        ) + shrinkHorizontally(
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMedium
-                                            )
-                                        )
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Spacer(modifier = Modifier.width(7.dp))
-                                            Text(
-                                                text = stringResource(tab.titleRes),
-                                                style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontWeight = FontWeight.SemiBold
+                                            val pillHorizontalPadding by animateDpAsState(
+                                                targetValue = when {
+                                                    isSelected && compactDock -> 13.dp
+                                                    isSelected -> 16.dp
+                                                    compactDock -> 10.dp
+                                                    else -> 12.dp
+                                                },
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                    stiffness = Spring.StiffnessMedium
                                                 ),
-                                                maxLines = 1,
-                                                softWrap = false
+                                                label = "dockPillPadding"
+                                            )
+                                            val pillBg by animateColorAsState(
+                                                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                                label = "dockPillBg"
+                                            )
+                                            val pillContentColor by animateColorAsState(
+                                                targetValue = if (isSelected) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                                },
+                                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                                label = "dockPillContent"
+                                            )
+
+                                            Surface(
+                                                onClick = {
+                                                    navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    coroutineScope.launch {
+                                                        iconScale.snapTo(0.88f)
+                                                        iconScale.animateTo(
+                                                            targetValue = 1f,
+                                                            animationSpec = spring(
+                                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                                stiffness = Spring.StiffnessMedium
+                                                            )
+                                                        )
+                                                    }
+                                                    if (!isSelected) {
+                                                        selectedTabIndex = index
+                                                        coroutineScope.launch {
+                                                            mainTabPagerState.animateScrollToPage(
+                                                                index,
+                                                                animationSpec = spring(
+                                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                                    stiffness = Spring.StiffnessMediumLow
+                                                                )
+                                                            )
+                                                        }
+                                                    } else if (tab == KimonTab.FOCUS && isTimerActive && showNavOverride) {
+                                                        showNavOverride = false
+                                                    }
+                                                },
+                                                interactionSource = interactionSource,
+                                                shape = RoundedCornerShape(pillCorner),
+                                                color = pillBg,
+                                                contentColor = pillContentColor
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .height(44.dp)
+                                                        .padding(horizontal = pillHorizontalPadding),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.Center
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(tab.iconRes),
+                                                        contentDescription = stringResource(tab.titleRes),
+                                                        modifier = Modifier
+                                                            .size(22.dp)
+                                                            .graphicsLayer {
+                                                                scaleX = iconScale.value
+                                                                scaleY = iconScale.value
+                                                            }
+                                                    )
+
+                                                    AnimatedVisibility(
+                                                        visible = isSelected,
+                                                        enter = fadeIn(
+                                                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()
+                                                        ) + expandHorizontally(
+                                                            animationSpec = spring(
+                                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                                stiffness = Spring.StiffnessMedium
+                                                            )
+                                                        ),
+                                                        exit = fadeOut(
+                                                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()
+                                                        ) + shrinkHorizontally(
+                                                            animationSpec = spring(
+                                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                                stiffness = Spring.StiffnessMedium
+                                                            )
+                                                        )
+                                                    ) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Spacer(modifier = Modifier.width(if (compactDock) 6.dp else 7.dp))
+                                                            Text(
+                                                                text = stringResource(tab.titleRes),
+                                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                                    fontWeight = FontWeight.SemiBold
+                                                                ),
+                                                                maxLines = 1,
+                                                                softWrap = false
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Companion Morphing Start / Pause / Resume FAB
+                        AnimatedVisibility(
+                            visible = showCompanionFab,
+                            enter = fadeIn(animationSpec = tween(180)) +
+                                scaleIn(
+                                    initialScale = 0.75f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                ) +
+                                expandHorizontally(
+                                    expandFrom = Alignment.Start,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                ),
+                            exit = fadeOut(animationSpec = tween(120)) +
+                                scaleOut(
+                                    targetScale = 0.75f,
+                                    animationSpec = tween(120)
+                                ) +
+                                shrinkHorizontally(
+                                    shrinkTowards = Alignment.Start,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                )
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(modifier = Modifier.width(10.dp))
+
+                                val fabInteraction = remember { MutableInteractionSource() }
+                                val fabPressed by fabInteraction.collectIsPressedAsState()
+                                val fabCorner by animateDpAsState(
+                                    targetValue = when {
+                                        fabPressed -> 12.dp
+                                        isTimerRunning -> 16.dp
+                                        else -> 28.dp
+                                    },
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    ),
+                                    label = "companionFabCorner"
+                                )
+                                val fabBg by animateColorAsState(
+                                    targetValue = if (isTimerRunning) {
+                                        MaterialTheme.colorScheme.surface
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                    label = "companionFabBg"
+                                )
+                                val fabContent by animateColorAsState(
+                                    targetValue = if (isTimerRunning) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    },
+                                    animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                    label = "companionFabContent"
+                                )
+
+                                Surface(
+                                    onClick = {
+                                        navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (isTimerRunning) {
+                                            pomodoroViewModel.pauseTimer()
+                                        } else {
+                                            pomodoroViewModel.startTimer()
+                                        }
+                                    },
+                                    interactionSource = fabInteraction,
+                                    shape = RoundedCornerShape(fabCorner),
+                                    color = fabBg,
+                                    contentColor = fabContent,
+                                    border = if (isTimerRunning) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                                    shadowElevation = 6.dp,
+                                    modifier = Modifier.size(56.dp)
+                                ) {
+                                    val fabIconEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                                    val fabIconSpatial = spring<Float>(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        AnimatedContent(
+                                            targetState = isTimerRunning,
+                                            transitionSpec = {
+                                                (fadeIn(fabIconEffects) + scaleIn(fabIconSpatial, initialScale = 0.85f)) togetherWith
+                                                    (fadeOut(fabIconEffects) + scaleOut(fabIconSpatial, targetScale = 0.85f))
+                                            },
+                                            label = "companionFabIcon"
+                                        ) { running ->
+                                            Icon(
+                                                painter = painterResource(if (running) R.drawable.ic_pause else R.drawable.ic_start),
+                                                contentDescription = when {
+                                                    running -> stringResource(R.string.timer_pause)
+                                                    isTimerPaused -> stringResource(R.string.timer_resume)
+                                                    else -> stringResource(R.string.timer_start)
+                                                },
+                                                modifier = Modifier.size(24.dp)
                                             )
                                         }
                                     }

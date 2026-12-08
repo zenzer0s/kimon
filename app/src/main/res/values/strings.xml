@@ -100,6 +100,7 @@
     <string name="timer_resume">Resume</string>
     <string name="timer_restart">Restart</string>
     <string name="timer_skip">Skip to next mode</string>
+    <string name="nav_show_tabs">Show tabs</string>
 
     <!-- Notifications -->
     <string name="notification_timer_title">Kimon Pomodoro</string>
