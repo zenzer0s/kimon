@@ -1,6 +1,8 @@
 package com.zenzeros.kimon.ui.analyze
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -46,6 +48,7 @@ import com.zenzeros.kimon.ui.analyze.tabs.DayTab
 import com.zenzeros.kimon.ui.analyze.tabs.OverviewTab
 import com.zenzeros.kimon.ui.analyze.tabs.WeekTab
 import com.zenzeros.kimon.ui.analyze.tabs.YearTab
+import com.zenzeros.kimon.ui.components.expressivePagerPageDepth
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -169,7 +172,13 @@ fun AnalyzeScreen(
                                     ) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         coroutineScope.launch {
-                                            pagerState.animateScrollToPage(index)
+                                            pagerState.animateScrollToPage(
+                                                index,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            )
                                         }
                                     },
                                 contentAlignment = Alignment.Center
@@ -202,6 +211,7 @@ fun AnalyzeScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .expressivePagerPageDepth(pagerState, page)
                     .padding(horizontal = 14.dp)
             ) {
                 when (ANALYZE_RANGES[page]) {

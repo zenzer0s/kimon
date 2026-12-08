@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -220,6 +221,10 @@ fun SettingsMainScreen(
                 navigationIcon = {
                     FilledTonalIconButton(
                         onClick = onBack,
+                        shapes = IconButtonDefaults.shapes(
+                            shape = CircleShape,
+                            pressedShape = RoundedCornerShape(12.dp)
+                        ),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = listItemColors.containerColor
                         ),

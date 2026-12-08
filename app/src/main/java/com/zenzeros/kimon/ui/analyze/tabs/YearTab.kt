@@ -2,6 +2,7 @@
 
 package com.zenzeros.kimon.ui.analyze.tabs
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenzeros.kimon.R
@@ -54,6 +56,7 @@ import com.zenzeros.kimon.ui.analyze.components.AnalyzeNavigationHeader
 import com.zenzeros.kimon.ui.analyze.components.MetricTileCard
 import com.zenzeros.kimon.ui.analyze.components.horizontalSegmentedShape
 import com.zenzeros.kimon.ui.components.bouncyScroll
+import com.zenzeros.kimon.ui.components.expressiveDirectionalTextTransition
 import com.zenzeros.kimon.ui.theme.CustomColors
 import androidx.compose.runtime.Immutable
 import java.text.DateFormatSymbols
@@ -108,16 +111,32 @@ fun YearTab(
             onPreviousClick = onPreviousYear,
             onNextClick = onNextYear
         ) {
-            Text(
-                text = selectedYear.toString(),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.5.sp,
-                    letterSpacing = 0.5.sp
-                ),
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1
-            )
+            val navOffsetSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+            val navScaleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+            val navEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            AnimatedContent(
+                targetState = selectedYear,
+                transitionSpec = {
+                    expressiveDirectionalTextTransition(
+                        forward = targetState > initialState,
+                        spatialSpec = navOffsetSpec,
+                        scaleSpec = navScaleSpec,
+                        effectsSpec = navEffectsSpec
+                    )
+                },
+                label = "yearHeaderTransition"
+            ) { year ->
+                Text(
+                    text = year.toString(),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        letterSpacing = 0.5.sp
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
+                )
+            }
 
             Icon(
                 painter = painterResource(R.drawable.ic_calendar),

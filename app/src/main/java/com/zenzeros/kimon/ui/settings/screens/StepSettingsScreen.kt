@@ -104,6 +104,10 @@ fun StepSettingsScreen(
                 navigationIcon = {
                     FilledTonalIconButton(
                         onClick = onBack,
+                        shapes = IconButtonDefaults.shapes(
+                            shape = CircleShape,
+                            pressedShape = RoundedCornerShape(12.dp)
+                        ),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = listItemColors.containerColor
                         ),

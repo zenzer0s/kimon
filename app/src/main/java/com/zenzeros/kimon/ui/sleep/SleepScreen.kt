@@ -2,7 +2,8 @@
 
 package com.zenzeros.kimon.ui.sleep
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -20,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,15 +31,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +49,7 @@ import com.zenzeros.kimon.ui.analyze.components.AnalyzeNavigationHeader
 import com.zenzeros.kimon.ui.analyze.components.MetricTileCard
 import com.zenzeros.kimon.ui.analyze.components.horizontalSegmentedShape
 import com.zenzeros.kimon.ui.components.bouncyScroll
+import com.zenzeros.kimon.ui.components.expressiveDirectionalTextTransition
 import com.zenzeros.kimon.ui.step.StepCard
 import com.zenzeros.kimon.ui.theme.CustomColors
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.cardShape
@@ -114,34 +115,63 @@ fun SleepScreen(
                 viewModel.nextDay()
             }
         ) {
-            Text(
-                text = dayOfWeek,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.5.sp
-                ),
-                color = MaterialTheme.colorScheme.primary
-            )
+            val navOffsetSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+            val navScaleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+            val navEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            AnimatedContent(
+                targetState = selectedDate,
+                transitionSpec = {
+                    expressiveDirectionalTextTransition(
+                        forward = targetState > initialState,
+                        spatialSpec = navOffsetSpec,
+                        scaleSpec = navScaleSpec,
+                        effectsSpec = navEffectsSpec
+                    )
+                },
+                label = "sleepDateTransition"
+            ) { date ->
+                val isToday = date == LocalDate.now(zone)
+                val animatedDayOfWeek = if (isToday) {
+                    "TODAY"
+                } else {
+                    date.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).uppercase()
+                }
+                val animatedFormattedDate = date.format(DateTimeFormatter.ofPattern("MM / dd", Locale.getDefault()))
 
-            Text(
-                text = "•",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-            )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = animatedDayOfWeek,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            letterSpacing = 0.5.sp
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
 
-            Text(
-                text = formattedDate,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.3.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurface
-            )
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    )
+
+                    Text(
+                        text = animatedFormattedDate,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            letterSpacing = 0.3.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
 
             Icon(
                 painter = painterResource(R.drawable.ic_calendar),
@@ -278,37 +308,20 @@ fun SleepScreen(
 
                             Spacer(modifier = Modifier.height(2.dp))
 
-                            // Progress toward goal capsule bar
+                            // Expressive Wavy Progress Bar
                             val progressFraction = (durationMinutes.toFloat() / state.sleepGoalMinutes.toFloat()).coerceIn(0f, 1f)
-                            val primaryColor = MaterialTheme.colorScheme.primary
-                            val secondaryColor = MaterialTheme.colorScheme.secondary
-                            val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
+                            val animatedProgress by animateFloatAsState(
+                                targetValue = progressFraction,
+                                animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                                label = "sleepGoalWavyProgress"
+                            )
 
-                            Canvas(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                            ) {
-                                val barWidth = size.width
-                                val barHeight = size.height
-                                val radius = CornerRadius(barHeight / 2f, barHeight / 2f)
-
-                                // Track
-                                drawRoundRect(
-                                    color = trackColor,
-                                    size = Size(barWidth, barHeight),
-                                    cornerRadius = radius
-                                )
-
-                                // Fill
-                                if (progressFraction > 0) {
-                                    drawRoundRect(
-                                        brush = Brush.horizontalGradient(listOf(primaryColor, secondaryColor)),
-                                        size = Size(barWidth * progressFraction, barHeight),
-                                        cornerRadius = radius
-                                    )
-                                }
-                            }
+                            LinearWavyProgressIndicator(
+                                progress = { animatedProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(2.dp))

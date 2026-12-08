@@ -25,9 +25,11 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
@@ -129,7 +131,7 @@ fun AnalyzeCardHeader(
             Box(
                 modifier = Modifier
                     .size(26.dp)
-                    .clip(CircleShape)
+                    .clip(MaterialShapes.Cookie9Sided.toShape())
                     .background(iconBg),
                 contentAlignment = Alignment.Center
             ) {
@@ -294,7 +296,7 @@ fun MetricTileCard(
             Box(
                 modifier = Modifier
                     .size(26.dp)
-                    .clip(CircleShape)
+                    .clip(MaterialShapes.Cookie9Sided.toShape())
                     .background(iconBg),
                 contentAlignment = Alignment.Center
             ) {

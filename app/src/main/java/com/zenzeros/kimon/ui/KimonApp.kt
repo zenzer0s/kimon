@@ -10,6 +10,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -66,6 +67,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -80,6 +82,9 @@ import androidx.navigation3.ui.NavDisplay
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.ui.analyze.AnalyzeScreen
+import com.zenzeros.kimon.ui.components.expressiveForwardNavTransition
+import com.zenzeros.kimon.ui.components.expressivePagerPageDepth
+import com.zenzeros.kimon.ui.components.expressivePopNavTransition
 import com.zenzeros.kimon.ui.focus.FocusScreen
 import com.zenzeros.kimon.ui.navigation.KimonNavKey
 import com.zenzeros.kimon.ui.plan.PlanScreen
@@ -212,11 +217,15 @@ fun KimonApp(
 
     // Handle deep-link navigation requests (e.g. from a notification tap)
     LaunchedEffect(navTarget, enabledTabs) {
+        val pageSpec = spring<Float>(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        )
         when (navTarget) {
             null -> Unit
             "sleep" -> {
                 val idx = enabledTabs.indexOf(KimonTab.SLEEP)
-                if (idx >= 0) mainTabPagerState.scrollToPage(idx)
+                if (idx >= 0) mainTabPagerState.animateScrollToPage(idx, animationSpec = pageSpec)
                 onNavTargetHandled()
             }
             "steps" -> {
@@ -225,7 +234,7 @@ fun KimonApp(
                 } else {
                     enabledTabs.indexOf(KimonTab.SLEEP)
                 }
-                if (idx >= 0) mainTabPagerState.scrollToPage(idx)
+                if (idx >= 0) mainTabPagerState.animateScrollToPage(idx, animationSpec = pageSpec)
                 onNavTargetHandled()
             }
             else -> onNavTargetHandled()
@@ -252,7 +261,13 @@ fun KimonApp(
     // Handle back press from other tabs to return to Focus
     BackHandler(enabled = !isSettingsOpen && mainTabPagerState.currentPage != 0) {
         coroutineScope.launch {
-            mainTabPagerState.scrollToPage(0)
+            mainTabPagerState.animateScrollToPage(
+                0,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
         }
     }
 
@@ -346,8 +361,14 @@ fun KimonApp(
             bottomBar = {
                 AnimatedVisibility(
                     visible = !isSettingsOpen,
-                    enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                    exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                    enter = slideInVertically(
+                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        initialOffsetY = { it }
+                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    exit = slideOutVertically(
+                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        targetOffsetY = { it }
+                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
                 ) {
                     val navHaptic = LocalHapticFeedback.current
                     NavigationBar {
@@ -370,7 +391,13 @@ fun KimonApp(
                                     }
                                     if (mainTabPagerState.currentPage != index) {
                                         coroutineScope.launch {
-                                            mainTabPagerState.scrollToPage(index)
+                                            mainTabPagerState.animateScrollToPage(
+                                                index,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            )
                                         }
                                     }
                                 },
@@ -411,9 +438,25 @@ fun KimonApp(
                     .padding(bottom = innerPadding.calculateBottomPadding())
             ) {
                 // 1. Persistent Main Content (Zero allocation / destruction when opening settings)
+                val mainContentScale by animateFloatAsState(
+                    targetValue = if (isSettingsOpen) 0.95f else 1f,
+                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                    label = "mainContentScale"
+                )
+                val settingsIconRotation by animateFloatAsState(
+                    targetValue = if (isSettingsOpen) 45f else 0f,
+                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                    label = "settingsIconRotation"
+                )
+                val topHaptic = LocalHapticFeedback.current
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = mainContentScale
+                            scaleY = mainContentScale
+                        }
                         .windowInsetsPadding(WindowInsets.statusBars)
                 ) {
                     // 1. Balanced Top App Header (Kimon Brand + Settings/Profile Icon)
@@ -435,13 +478,17 @@ fun KimonApp(
                             color = MaterialTheme.colorScheme.onSurface
                         )
 
-                        // Settings Action Button with Expressive Circle Shape
+                        // Settings Action Button with Expressive Morphing Shape & Rotation
                         FilledTonalIconButton(
                             onClick = {
+                                topHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 settingsBackStack.add(KimonNavKey.SettingsMain)
                             },
                             modifier = Modifier.size(38.dp),
-                            shape = CircleShape,
+                            shapes = IconButtonDefaults.shapes(
+                                shape = CircleShape,
+                                pressedShape = RoundedCornerShape(12.dp)
+                            ),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 contentColor = MaterialTheme.colorScheme.onSurface
@@ -450,7 +497,11 @@ fun KimonApp(
                             Icon(
                                 painter = painterResource(R.drawable.ic_settings),
                                 contentDescription = stringResource(R.string.title_settings),
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer {
+                                        rotationZ = settingsIconRotation
+                                    },
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
                         }
@@ -467,35 +518,48 @@ fun KimonApp(
                             .fillMaxWidth()
                             .weight(1f)
                     ) { page ->
-                        when (enabledTabs.getOrNull(page)) {
-                            KimonTab.SLEEP -> SleepScreen(
-                                showStepCounter = settingsState.stepCounterEnabled
-                            )
-                            KimonTab.STEPS -> StepScreen()
-                            KimonTab.PLAN -> PlanScreen()
-                            KimonTab.FOCUS -> FocusScreen(
-                                remainingSeconds = pomodoroUiState.remainingSeconds,
-                                timerStatus = pomodoroUiState.timerStatus,
-                                clockStyle = settingsState.clockStyle,
-                                dialTickAnimation = settingsState.dialTickAnimation,
-                                selectedTag = pomodoroUiState.selectedTag,
-                                tags = allTags,
-                                onSelectTag = { tag -> pomodoroViewModel.selectTag(tag) },
-                                onCreateTag = { name, colorHex -> pomodoroViewModel.createTag(name, colorHex) },
-                                onDeleteTag = { tag -> pomodoroViewModel.deleteTag(tag) },
-                                onStart = { pomodoroViewModel.startTimer() },
-                                onPause = { pomodoroViewModel.pauseTimer() },
-                                onRestart = { pomodoroViewModel.stopTimer() }
-                            )
-                            KimonTab.ANALYZE -> AnalyzeScreen(
-                                onNavigateToFocus = {
-                                    val focusIndex = enabledTabs.indexOf(KimonTab.FOCUS).coerceAtLeast(0)
-                                    coroutineScope.launch {
-                                        mainTabPagerState.scrollToPage(focusIndex)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .expressivePagerPageDepth(mainTabPagerState, page)
+                        ) {
+                            when (enabledTabs.getOrNull(page)) {
+                                KimonTab.SLEEP -> SleepScreen(
+                                    showStepCounter = settingsState.stepCounterEnabled
+                                )
+                                KimonTab.STEPS -> StepScreen()
+                                KimonTab.PLAN -> PlanScreen()
+                                KimonTab.FOCUS -> FocusScreen(
+                                    remainingSeconds = pomodoroUiState.remainingSeconds,
+                                    timerStatus = pomodoroUiState.timerStatus,
+                                    currentMode = pomodoroUiState.currentMode,
+                                    clockStyle = settingsState.clockStyle,
+                                    dialTickAnimation = settingsState.dialTickAnimation,
+                                    selectedTag = pomodoroUiState.selectedTag,
+                                    tags = allTags,
+                                    onSelectTag = { tag -> pomodoroViewModel.selectTag(tag) },
+                                    onCreateTag = { name, colorHex -> pomodoroViewModel.createTag(name, colorHex) },
+                                    onDeleteTag = { tag -> pomodoroViewModel.deleteTag(tag) },
+                                    onStart = { pomodoroViewModel.startTimer() },
+                                    onPause = { pomodoroViewModel.pauseTimer() },
+                                    onRestart = { pomodoroViewModel.stopTimer() }
+                                )
+                                KimonTab.ANALYZE -> AnalyzeScreen(
+                                    onNavigateToFocus = {
+                                        val focusIndex = enabledTabs.indexOf(KimonTab.FOCUS).coerceAtLeast(0)
+                                        coroutineScope.launch {
+                                            mainTabPagerState.animateScrollToPage(
+                                                focusIndex,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                                    stiffness = Spring.StiffnessMediumLow
+                                                )
+                                            )
+                                        }
                                     }
-                                }
-                            )
-                            null -> {}
+                                )
+                                null -> {}
+                            }
                         }
                     }
                 }
@@ -503,8 +567,14 @@ fun KimonApp(
                 // 2. Instant Settings Overlay (Slides in without tearing down main tabs)
                 AnimatedVisibility(
                     visible = isSettingsOpen,
-                    enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-                    exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                    enter = slideInHorizontally(
+                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        initialOffsetX = { it }
+                    ) + fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+                    exit = slideOutHorizontally(
+                        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                        targetOffsetX = { it }
+                    ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     Box(
@@ -518,9 +588,21 @@ fun KimonApp(
                             )
                     ) {
                         if (settingsBackStack.isNotEmpty()) {
+                            val navSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+                            val navScaleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+                            val navEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                             NavDisplay(
                                 backStack = settingsBackStack,
                                 entryProvider = settingsEntryProvider,
+                                transitionSpec = {
+                                    expressiveForwardNavTransition(navSpatialSpec, navScaleSpec, navEffectsSpec)
+                                },
+                                popTransitionSpec = {
+                                    expressivePopNavTransition(navSpatialSpec, navScaleSpec, navEffectsSpec)
+                                },
+                                predictivePopTransitionSpec = {
+                                    expressivePopNavTransition(navSpatialSpec, navScaleSpec, navEffectsSpec)
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

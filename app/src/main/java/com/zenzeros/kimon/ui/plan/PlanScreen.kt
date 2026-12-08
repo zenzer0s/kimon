@@ -20,6 +20,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,11 +48,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -359,7 +363,11 @@ fun PlanScreen(
                                     onDelete = {
                                         viewModel.deleteTask(item)
                                     },
-                                    modifier = Modifier.animateItem()
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                        fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                        placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec()
+                                    )
                                 )
                             }
                         }
@@ -368,23 +376,52 @@ fun PlanScreen(
             }
         }
 
-        // 2. Material 3 Expressive Floating Action Button
+        // 2. Material 3 Expressive Morphing Floating Action Button
+        val fabHaptic = LocalHapticFeedback.current
+        val fabInteractionSource = remember { MutableInteractionSource() }
+        val isFabPressed by fabInteractionSource.collectIsPressedAsState()
+        val fabCorner by animateDpAsState(
+            targetValue = if (isFabPressed) 14.dp else 28.dp,
+            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "fabCornerMorph"
+        )
+        val fabScale by animateFloatAsState(
+            targetValue = if (isFabPressed) 0.92f else 1f,
+            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+            label = "fabPressScale"
+        )
+        val fabIconRotation by animateFloatAsState(
+            targetValue = if (isAddingTask) 45f else 0f,
+            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+            label = "fabIconRotation"
+        )
+
         FloatingActionButton(
             onClick = {
+                fabHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 isAddingTask = true
             },
-            shape = CircleShape,
+            interactionSource = fabInteractionSource,
+            shape = RoundedCornerShape(fabCorner),
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(bottom = 16.dp, end = 4.dp)
+                .graphicsLayer {
+                    scaleX = fabScale
+                    scaleY = fabScale
+                }
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_add),
                 contentDescription = stringResource(R.string.plan_action_add_task),
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer {
+                        rotationZ = fabIconRotation
+                    }
             )
         }
     }
@@ -409,32 +446,46 @@ private fun CircularCheckIcon(
 ) {
     val backgroundColor by animateColorAsState(
         targetValue = if (checked) MaterialTheme.colorScheme.primary else Color.Transparent,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "checkCircleBackground"
     )
 
     val borderColor by animateColorAsState(
         targetValue = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "checkCircleBorder"
     )
+
+    val checkScale by animateFloatAsState(
+        targetValue = if (checked) 1.08f else 1f,
+        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "checkShapeScale"
+    )
+
+    val shape = if (checked) MaterialShapes.Cookie7Sided.toShape() else CircleShape
 
     Box(
         modifier = modifier
             .size(22.dp)
-            .clip(CircleShape)
+            .graphicsLayer {
+                scaleX = checkScale
+                scaleY = checkScale
+            }
+            .clip(shape)
             .background(backgroundColor)
             .border(
                 width = 1.5.dp,
                 color = borderColor,
-                shape = CircleShape
+                shape = shape
             ),
         contentAlignment = Alignment.Center
     ) {
+        val checkSpatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+        val checkEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         AnimatedVisibility(
             visible = checked,
-            enter = fadeIn(animationSpec = tween(150)) + scaleIn(initialScale = 0.5f),
-            exit = fadeOut(animationSpec = tween(100)) + scaleOut(targetScale = 0.5f)
+            enter = fadeIn(animationSpec = checkEffects) + scaleIn(animationSpec = checkSpatial, initialScale = 0.4f),
+            exit = fadeOut(animationSpec = checkEffects) + scaleOut(animationSpec = checkSpatial, targetScale = 0.4f)
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_check),

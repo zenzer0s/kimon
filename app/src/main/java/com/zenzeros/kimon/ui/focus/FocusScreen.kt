@@ -6,8 +6,14 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -40,7 +46,6 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -48,26 +53,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.toColorInt
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.data.local.entity.TagEntity
 import com.zenzeros.kimon.ui.pomodoro.ConcentricPomodoroDial
 import com.zenzeros.kimon.ui.pomodoro.FlipCardPomodoroClock
+import com.zenzeros.kimon.ui.pomodoro.PomodoroMode
 import com.zenzeros.kimon.ui.pomodoro.TimerStatus
+import kotlinx.coroutines.launch
 
 @Composable
 fun FocusScreen(
     remainingSeconds: Int,
     timerStatus: TimerStatus,
+    currentMode: PomodoroMode = PomodoroMode.FOCUS,
     clockStyle: String = "DIAL",
     dialTickAnimation: Boolean = false,
     selectedTag: TagEntity? = null,
@@ -85,6 +98,9 @@ fun FocusScreen(
     val isTimerActive = timerStatus != TimerStatus.IDLE
     var isTagSheetOpen by remember { mutableStateOf(false) }
     val tagSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+    val restartRotation = remember { Animatable(0f) }
 
     val buttonCornerRadius by animateDpAsState(
         targetValue = when {
@@ -92,8 +108,46 @@ fun FocusScreen(
             isPaused -> 24.dp
             else -> 28.dp
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "actionButtonShape"
+    )
+    val buttonHorizontalPadding by animateDpAsState(
+        targetValue = if (isRunning) 32.dp else 28.dp,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "actionButtonPadding"
+    )
+    val clockBreathScale by animateFloatAsState(
+        targetValue = if (isRunning) 1f else 0.97f,
+        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+        label = "clockBreathScale"
+    )
+
+    val modePillBg by animateColorAsState(
+        targetValue = when (currentMode) {
+            PomodoroMode.FOCUS -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+            PomodoroMode.SHORT_BREAK -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
+            PomodoroMode.LONG_BREAK -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f)
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "modePillBg"
+    )
+    val modePillContent by animateColorAsState(
+        targetValue = when (currentMode) {
+            PomodoroMode.FOCUS -> MaterialTheme.colorScheme.onPrimaryContainer
+            PomodoroMode.SHORT_BREAK -> MaterialTheme.colorScheme.onSecondaryContainer
+            PomodoroMode.LONG_BREAK -> MaterialTheme.colorScheme.onTertiaryContainer
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "modePillContent"
+    )
+    val modeDotColor by animateColorAsState(
+        targetValue = when (currentMode) {
+            PomodoroMode.FOCUS -> MaterialTheme.colorScheme.primary
+            PomodoroMode.SHORT_BREAK -> MaterialTheme.colorScheme.secondary
+            PomodoroMode.LONG_BREAK -> MaterialTheme.colorScheme.tertiary
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "modeDotColor"
     )
 
     Column(
@@ -103,171 +157,190 @@ fun FocusScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp)
     ) {
-        // 1. Clock Face (Concentric Dial or Flip Card) with Tag Complication
-        Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.Center
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // 0. Expressive Mode Indicator Pill with Live Pulse
+        Surface(
+            shape = CircleShape,
+            color = modePillBg,
+            contentColor = modePillContent
         ) {
-            if (clockStyle == "FLIP") {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isRunning) {
+                    val pulseTransition = rememberInfiniteTransition(label = "modeDotPulse")
+                    val pulseScale by pulseTransition.animateFloat(
+                        initialValue = 0.85f,
+                        targetValue = 1.25f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 900),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "pulseScale"
+                    )
+                    val pulseAlpha by pulseTransition.animateFloat(
+                        initialValue = 0.55f,
+                        targetValue = 1f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 900),
+                            repeatMode = RepeatMode.Reverse
+                        ),
+                        label = "pulseAlpha"
+                    )
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        FlipCardPomodoroClock(
-                            remainingSeconds = remainingSeconds
-                        )
-                    }
+                            .size(8.dp)
+                            .graphicsLayer {
+                                scaleX = pulseScale
+                                scaleY = pulseScale
+                                alpha = pulseAlpha
+                            }
+                            .clip(CircleShape)
+                            .background(modeDotColor)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(modeDotColor.copy(alpha = 0.7f))
+                    )
+                }
 
-                    // Tag complication pill below flip card
-                    Surface(
-                        onClick = { isTagSheetOpen = true },
-                        shape = CircleShape,
-                        color = if (selectedTag != null) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.35f)
-                        },
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (selectedTag != null) {
-                                val tagColor = try {
-                                    Color(android.graphics.Color.parseColor(selectedTag.colorHex))
-                                } catch (e: Exception) {
-                                    MaterialTheme.colorScheme.primary
-                                }
-                                tagColor.copy(alpha = 0.5f)
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                            }
+                val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                AnimatedContent(
+                    targetState = currentMode,
+                    transitionSpec = {
+                        (fadeIn(effectsSpec) + scaleIn(spatialSpec, initialScale = 0.92f)) togetherWith
+                            (fadeOut(effectsSpec) + scaleOut(spatialSpec, targetScale = 0.92f))
+                    },
+                    label = "modeLabelTransition"
+                ) { mode ->
+                    Text(
+                        text = mode.label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.3.sp
                         ),
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            if (selectedTag != null) {
-                                val tagColor = remember(selectedTag.colorHex) {
-                                    try {
-                                        Color(android.graphics.Color.parseColor(selectedTag.colorHex))
-                                    } catch (e: Exception) {
-                                        Color(0xFF6366F1)
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(tagColor)
-                                )
-                                Text(
-                                    text = selectedTag.name,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 12.5.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_tag),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.tag_choose_button),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 12.5.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                                )
-                            }
-                        }
+                        color = modePillContent
+                    )
+                }
+            }
+        }
+
+        // 1. Clock Face (Concentric Dial or Flip Card) with Tag Complication
+        val clockSpatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        val clockEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .graphicsLayer {
+                    scaleX = clockBreathScale
+                    scaleY = clockBreathScale
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            val tagPillBg by animateColorAsState(
+                targetValue = if (selectedTag != null) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.35f)
+                },
+                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                label = "tagPillBg"
+            )
+            val parsedTagColor = remember(selectedTag?.colorHex) {
+                selectedTag?.colorHex?.let {
+                    try {
+                        Color(it.toColorInt())
+                    } catch (_: Exception) {
+                        null
                     }
                 }
-            } else {
-                ConcentricPomodoroDial(
-                    remainingSeconds = remainingSeconds,
-                    isTickAnimation = dialTickAnimation
-                )
+            }
+            val tagBorderColor by animateColorAsState(
+                targetValue = parsedTagColor?.copy(alpha = 0.5f)
+                    ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                label = "tagBorderColor"
+            )
 
-                // Integrated Center Tag Complication (Below big minutes text)
-                Surface(
-                    onClick = { isTagSheetOpen = true },
-                    shape = CircleShape,
-                    color = if (selectedTag != null) {
-                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.35f)
-                    },
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (selectedTag != null) {
-                            val tagColor = try {
-                                Color(android.graphics.Color.parseColor(selectedTag.colorHex))
-                            } catch (e: Exception) {
-                                MaterialTheme.colorScheme.primary
-                            }
-                            tagColor.copy(alpha = 0.5f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-                        }
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(top = 96.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+            AnimatedContent(
+                targetState = clockStyle,
+                transitionSpec = {
+                    (fadeIn(clockEffectsSpec) + scaleIn(clockSpatialSpec, initialScale = 0.92f)) togetherWith
+                        (fadeOut(clockEffectsSpec) + scaleOut(clockSpatialSpec, targetScale = 0.92f))
+                },
+                label = "clockStyleTransition"
+            ) { style ->
+                if (style == "FLIP") {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        if (selectedTag != null) {
-                            val tagColor = remember(selectedTag.colorHex) {
-                                try {
-                                    Color(android.graphics.Color.parseColor(selectedTag.colorHex))
-                                } catch (e: Exception) {
-                                    Color(0xFF6366F1)
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(tagColor)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            FlipCardPomodoroClock(
+                                remainingSeconds = remainingSeconds
                             )
-                            Text(
-                                text = selectedTag.name,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
+                        }
+
+                        // Tag complication pill below flip card
+                        Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isTagSheetOpen = true
+                            },
+                            shape = CircleShape,
+                            color = tagPillBg,
+                            border = BorderStroke(width = 1.dp, color = tagBorderColor),
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        ) {
+                            TagPillContent(
+                                selectedTag = selectedTag,
+                                parsedTagColor = parsedTagColor,
+                                textSize = 12.5.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                             )
-                        } else {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_tag),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = stringResource(R.string.tag_choose_button),
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 12.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        ConcentricPomodoroDial(
+                            remainingSeconds = remainingSeconds,
+                            isTickAnimation = dialTickAnimation
+                        )
+
+                        // Integrated Center Tag Complication (Below big minutes text)
+                        Surface(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                isTagSheetOpen = true
+                            },
+                            shape = CircleShape,
+                            color = tagPillBg,
+                            border = BorderStroke(width = 1.dp, color = tagBorderColor),
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .padding(top = 96.dp)
+                        ) {
+                            TagPillContent(
+                                selectedTag = selectedTag,
+                                parsedTagColor = parsedTagColor,
+                                textSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.5.dp)
                             )
                         }
                     }
@@ -280,41 +353,47 @@ fun FocusScreen(
             modifier = Modifier
                 .padding(bottom = 20.dp)
                 .animateContentSize(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
+                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()
                 ),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             val buttonContainerColor by animateColorAsState(
                 targetValue = if (isRunning) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primary,
-                animationSpec = tween(durationMillis = 200),
+                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                 label = "primaryButtonBg"
             )
             val buttonContentColor by animateColorAsState(
                 targetValue = if (isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary,
-                animationSpec = tween(durationMillis = 200),
+                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                 label = "primaryButtonContent"
             )
 
-            // Primary Action Button (Start / Pause / Resume)
+            // Primary Action Button (Start / Pause / Resume) with M3 Expressive press morphing
+            val btnSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+            val btnEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             Button(
-                onClick = if (isRunning) onPause else onStart,
-                shape = RoundedCornerShape(buttonCornerRadius),
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (isRunning) onPause() else onStart()
+                },
+                shapes = ButtonDefaults.shapes(
+                    shape = RoundedCornerShape(buttonCornerRadius),
+                    pressedShape = RoundedCornerShape(12.dp)
+                ),
                 border = if (isRunning) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = buttonContainerColor,
                     contentColor = buttonContentColor
                 ),
-                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp),
+                contentPadding = PaddingValues(horizontal = buttonHorizontalPadding, vertical = 14.dp),
                 modifier = Modifier.height(52.dp)
             ) {
                 AnimatedContent(
                     targetState = Triple(isRunning, isPaused, buttonContentColor),
                     transitionSpec = {
-                        fadeIn(tween(150)) togetherWith fadeOut(tween(100))
+                        (fadeIn(btnEffectsSpec) + scaleIn(btnSpatialSpec, initialScale = 0.9f)) togetherWith
+                            (fadeOut(btnEffectsSpec) + scaleOut(btnSpatialSpec, targetScale = 0.9f))
                     },
                     label = "buttonContentTransition"
                 ) { (running, paused, contentColor) ->
@@ -383,8 +462,24 @@ fun FocusScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Spacer(modifier = Modifier.width(14.dp))
                     FilledTonalIconButton(
-                        onClick = onRestart,
-                        shape = CircleShape,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            coroutineScope.launch {
+                                restartRotation.snapTo(0f)
+                                restartRotation.animateTo(
+                                    targetValue = -360f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            }
+                            onRestart()
+                        },
+                        shapes = IconButtonDefaults.shapes(
+                            shape = CircleShape,
+                            pressedShape = RoundedCornerShape(14.dp)
+                        ),
                         modifier = Modifier.size(52.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -394,7 +489,11 @@ fun FocusScreen(
                         Icon(
                             painter = painterResource(R.drawable.ic_restart),
                             contentDescription = stringResource(R.string.timer_restart),
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer {
+                                    rotationZ = restartRotation.value
+                                }
                         )
                     }
                 }
@@ -413,5 +512,62 @@ fun FocusScreen(
             onDeleteTag = onDeleteTag,
             onDismissRequest = { isTagSheetOpen = false }
         )
+    }
+}
+
+@Composable
+private fun TagPillContent(
+    selectedTag: TagEntity?,
+    parsedTagColor: Color?,
+    textSize: androidx.compose.ui.unit.TextUnit,
+    modifier: Modifier = Modifier
+) {
+    val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    AnimatedContent(
+        targetState = selectedTag,
+        transitionSpec = {
+            (fadeIn(effectsSpec) + scaleIn(spatialSpec, initialScale = 0.92f)) togetherWith
+                (fadeOut(effectsSpec) + scaleOut(spatialSpec, targetScale = 0.92f))
+        },
+        label = "tagPillContent"
+    ) { tag ->
+        Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (tag != null) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(parsedTagColor ?: Color(0xFF6366F1))
+                )
+                Text(
+                    text = tag.name,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = textSize
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            } else {
+                Icon(
+                    painter = painterResource(R.drawable.ic_tag),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = stringResource(R.string.tag_choose_button),
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = textSize
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                )
+            }
+        }
     }
 }

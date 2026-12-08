@@ -2,6 +2,8 @@
 
 package com.zenzeros.kimon.ui.analyze.tabs
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +46,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenzeros.kimon.R
@@ -54,6 +57,7 @@ import com.zenzeros.kimon.ui.analyze.components.AnalyzeNavigationHeader
 import com.zenzeros.kimon.ui.analyze.components.MetricTileCard
 import com.zenzeros.kimon.ui.analyze.components.horizontalSegmentedShape
 import com.zenzeros.kimon.ui.components.bouncyScroll
+import com.zenzeros.kimon.ui.components.expressiveDirectionalTextTransition
 import com.zenzeros.kimon.ui.theme.CustomColors
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
 import java.time.LocalDate
@@ -98,16 +102,34 @@ fun WeekTab(
             onPreviousClick = onPreviousWeek,
             onNextClick = onNextWeek
         ) {
-            Text(
-                text = weekRangeText,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.4.sp
-                ),
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1
-            )
+            val navOffsetSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+            val navScaleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+            val navEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            AnimatedContent(
+                targetState = selectedWeekStart,
+                transitionSpec = {
+                    expressiveDirectionalTextTransition(
+                        forward = targetState > initialState,
+                        spatialSpec = navOffsetSpec,
+                        scaleSpec = navScaleSpec,
+                        effectsSpec = navEffectsSpec
+                    )
+                },
+                label = "weekHeaderTransition"
+            ) { weekStart ->
+                val endDate = weekStart.plusDays(6)
+                val monthFormat = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+                Text(
+                    text = "${weekStart.format(monthFormat)} - ${endDate.format(monthFormat)}",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        letterSpacing = 0.4.sp
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1
+                )
+            }
 
             Icon(
                 painter = painterResource(R.drawable.ic_calendar),
@@ -375,6 +397,15 @@ fun WeekTab(
                     val primaryColor = MaterialTheme.colorScheme.primary
                     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                     val surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    val animatedDayFractions = List(7) { i ->
+                        val mins = stats.dailyMinutes.getOrElse(i) { 0 }
+                        val targetFraction = (mins.toFloat() / maxTotalMinutes).coerceIn(0f, 1f)
+                        animateFloatAsState(
+                            targetValue = targetFraction,
+                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            label = "weekPoint$i"
+                        ).value
+                    }
 
                     // Main Chart Container: [ Y-Axis Labels | Canvas Line Graph ]
                     Row(
@@ -443,8 +474,7 @@ fun WeekTab(
                                 val points = mutableListOf<Offset>()
 
                                 for (i in 0 until numPoints) {
-                                    val mins = stats.dailyMinutes.getOrElse(i) { 0 }
-                                    val fraction = (mins.toFloat() / maxTotalMinutes).coerceIn(0f, 1f)
+                                    val fraction = animatedDayFractions[i]
                                     val x = i * stepX
                                     val y = yBottom - (fraction * usableHeight)
                                     points.add(Offset(x, y))

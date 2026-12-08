@@ -5,8 +5,9 @@ package com.zenzeros.kimon.ui.step
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -22,10 +23,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,9 +37,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
@@ -127,12 +127,15 @@ fun StepCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             val steps = if (selectedDateString != null) historicalSteps else state.todaySteps
+            val animatedSteps by animateIntAsState(
+                targetValue = steps,
+                animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                label = "animatedSteps"
+            )
             val goal = state.dailyGoal
             val goalPercentage = if (goal > 0) ((steps.toFloat() / goal.toFloat()) * 100).toInt() else 0
             val locale = LocalLocale.current.platformLocale
-            val formattedSteps = remember(steps, locale) {
-                NumberFormat.getNumberInstance(locale).format(steps)
-            }
+            val formattedSteps = NumberFormat.getNumberInstance(locale).format(animatedSteps)
             val formattedGoal = remember(goal, locale) {
                 NumberFormat.getNumberInstance(locale).format(goal)
             }
@@ -209,7 +212,7 @@ fun StepCard(
                         onClick = {
                             stepPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
                         },
-                        shape = CircleShape
+                        shapes = ButtonDefaults.shapes()
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_steps),
@@ -278,37 +281,20 @@ fun StepCard(
 
                     Spacer(modifier = Modifier.height(2.dp))
 
-                    // Progress capsule bar
+                    // Expressive Wavy Progress Bar
                     val progressFraction = if (goal > 0) (steps.toFloat() / goal.toFloat()).coerceIn(0f, 1f) else 0f
-                    val primaryColor = MaterialTheme.colorScheme.primary
-                    val tertiaryColor = MaterialTheme.colorScheme.tertiary
-                    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = progressFraction,
+                        animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
+                        label = "stepGoalWavyProgress"
+                    )
 
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                    ) {
-                        val barWidth = size.width
-                        val barHeight = size.height
-                        val radius = CornerRadius(barHeight / 2f, barHeight / 2f)
-
-                        // Track
-                        drawRoundRect(
-                            color = trackColor,
-                            size = Size(barWidth, barHeight),
-                            cornerRadius = radius
-                        )
-
-                        // Fill
-                        if (progressFraction > 0) {
-                            drawRoundRect(
-                                brush = Brush.horizontalGradient(listOf(primaryColor, tertiaryColor)),
-                                size = Size(barWidth * progressFraction, barHeight),
-                                cornerRadius = radius
-                            )
-                        }
-                    }
+                    LinearWavyProgressIndicator(
+                        progress = { animatedProgress },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(2.dp))

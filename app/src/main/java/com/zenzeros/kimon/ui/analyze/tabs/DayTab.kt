@@ -2,6 +2,8 @@
 
 package com.zenzeros.kimon.ui.analyze.tabs
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenzeros.kimon.R
@@ -52,6 +55,7 @@ import com.zenzeros.kimon.ui.analyze.components.AnalyzeNavigationHeader
 import com.zenzeros.kimon.ui.analyze.components.CompactSummaryTile
 import com.zenzeros.kimon.ui.analyze.components.MetricTileCard
 import com.zenzeros.kimon.ui.components.bouncyScroll
+import com.zenzeros.kimon.ui.components.expressiveDirectionalTextTransition
 import com.zenzeros.kimon.ui.analyze.components.horizontalSegmentedShape
 import com.zenzeros.kimon.ui.theme.CustomColors
 import java.time.Instant
@@ -98,34 +102,57 @@ fun DayTab(
             onPreviousClick = onPreviousDay,
             onNextClick = onNextDay
         ) {
-            Text(
-                text = dayOfWeek,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.5.sp
-                ),
-                color = MaterialTheme.colorScheme.primary
-            )
+            val navOffsetSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+            val navScaleSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+            val navEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            AnimatedContent(
+                targetState = selectedDate,
+                transitionSpec = {
+                    expressiveDirectionalTextTransition(
+                        forward = targetState > initialState,
+                        spatialSpec = navOffsetSpec,
+                        scaleSpec = navScaleSpec,
+                        effectsSpec = navEffectsSpec
+                    )
+                },
+                label = "dayHeaderTransition"
+            ) { date ->
+                val animatedDayOfWeek = date.format(DateTimeFormatter.ofPattern("EEE", Locale.getDefault())).uppercase()
+                val animatedFormattedDate = date.format(DateTimeFormatter.ofPattern("MM / dd", Locale.getDefault()))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = animatedDayOfWeek,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            letterSpacing = 0.5.sp
+                        ),
+                        color = MaterialTheme.colorScheme.primary
+                    )
 
-            Text(
-                text = "•",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-            )
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    )
 
-            Text(
-                text = formattedDate,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.3.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurface
-            )
+                    Text(
+                        text = animatedFormattedDate,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            letterSpacing = 0.3.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
 
             Icon(
                 painter = painterResource(R.drawable.ic_calendar),
@@ -237,6 +264,15 @@ fun DayTab(
                     val secondaryColor = MaterialTheme.colorScheme.secondary
                     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                     val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+                    val animatedBarFractions = List(24) { h ->
+                        val mins = stats.hourlyMinutes.getOrElse(h) { 0 }
+                        val targetFraction = if (mins > 0) (mins.toFloat() / maxTotalMinutes).coerceIn(0f, 1f) else 0f
+                        animateFloatAsState(
+                            targetValue = targetFraction,
+                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            label = "dayBar$h"
+                        ).value
+                    }
 
                     // Main Chart Container: [ Y-Axis Labels | Canvas Bar Graph ]
                     Row(
@@ -318,8 +354,8 @@ fun DayTab(
                                     )
 
                                     // Active Focus Bar
-                                    if (mins > 0) {
-                                        val fraction = (mins.toFloat() / maxTotalMinutes).coerceIn(0f, 1f)
+                                    val fraction = animatedBarFractions[h]
+                                    if (fraction > 0.002f) {
                                         val barHeight = (fraction * usableHeight).coerceAtLeast(barStrokeWidth)
                                         val barYTop = yBottom - barHeight
 
