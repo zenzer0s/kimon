@@ -39,7 +39,9 @@ data class YearStats(
     val bestDaySeconds: Long = 0,
     val bestWeekSeconds: Long = 0,
     val bestMonthSeconds: Long = 0,
-    val activeDaysSet: Set<String> = emptySet() // Set of "yyyy-MM-dd"
+    val activeDaysSet: Set<String> = emptySet(), // Set of "yyyy-MM-dd"
+    val monthlyMinutes: List<Int> = List(12) { 0 },
+    val dayFocusMinutes: Map<String, Int> = emptyMap()
 )
 
 data class OverviewStats(

@@ -27,6 +27,7 @@ class GetYearStatsUseCase(
             val avgSessionSecs = if (totalCount > 0) totalSecs / totalCount else 0L
 
             val activeDays = mutableSetOf<String>()
+            val daySecondsMap = mutableMapOf<String, Long>()
             val dayTotals = LongArray(367)
             val weekTotals = LongArray(54)
             val monthTotals = LongArray(12)
@@ -45,6 +46,7 @@ class GetYearStatsUseCase(
                     val month = (m - 1).coerceIn(0, 11)
 
                     val dur = session.actualDurationSeconds.toLong()
+                    daySecondsMap[dayKey] = (daySecondsMap[dayKey] ?: 0L) + dur
                     dayTotals[dayOfYear] += dur
                     weekTotals[weekOfYear] += dur
                     monthTotals[month] += dur
@@ -54,6 +56,12 @@ class GetYearStatsUseCase(
             val bestDaySecs = dayTotals.maxOrNull() ?: 0L
             val bestWeekSecs = weekTotals.maxOrNull() ?: 0L
             val bestMonthSecs = monthTotals.maxOrNull() ?: 0L
+            val monthlyMins = monthTotals.map { secs ->
+                if (secs in 1..59) 1 else (secs / 60L).toInt()
+            }
+            val dayMinsMap = daySecondsMap.mapValues { (_, secs) ->
+                if (secs in 1..59) 1 else (secs / 60L).toInt()
+            }
 
                 YearStats(
                     totalFocusSeconds = totalSecs,
@@ -64,7 +72,9 @@ class GetYearStatsUseCase(
                     bestDaySeconds = bestDaySecs,
                     bestWeekSeconds = bestWeekSecs,
                     bestMonthSeconds = bestMonthSecs,
-                    activeDaysSet = activeDays
+                    activeDaysSet = activeDays,
+                    monthlyMinutes = monthlyMins,
+                    dayFocusMinutes = dayMinsMap
                 )
             }
     }

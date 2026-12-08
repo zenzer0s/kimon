@@ -77,6 +77,12 @@ class AnalyzeViewModel(
         _overviewMonth.value = YearMonth.now()
     }
 
+    fun selectOverviewMonth(month: YearMonth) {
+        if (!month.isAfter(YearMonth.now())) {
+            _overviewMonth.value = month
+        }
+    }
+
     fun selectDay(date: LocalDate) {
         if (!date.isAfter(LocalDate.now())) {
             _selectedDay.value = date
@@ -121,6 +127,10 @@ class AnalyzeViewModel(
         if (_selectedYear.value < LocalDate.now().year) {
             _selectedYear.value += 1
         }
+    }
+
+    fun resetYearToCurrent() {
+        _selectedYear.value = LocalDate.now().year
     }
 
     companion object {

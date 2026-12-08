@@ -231,7 +231,22 @@ fun AnalyzeScreen(
                             stats = yearStats,
                             selectedYear = selectedYear,
                             onPreviousYear = { viewModel.previousYear() },
-                            onNextYear = { viewModel.nextYear() }
+                            onNextYear = { viewModel.nextYear() },
+                            onResetToCurrentYear = { viewModel.resetYearToCurrent() },
+                            onMonthClick = { yearMonth ->
+                                viewModel.selectOverviewMonth(yearMonth)
+                                val overviewIdx = ANALYZE_RANGES.indexOf(AnalyzeTimeRange.OVERVIEW)
+                                selectedRangeIndex = overviewIdx
+                                coroutineScope.launch {
+                                    pagerState.animateScrollToPage(
+                                        overviewIdx,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    )
+                                }
+                            }
                         )
                     }
                 }
