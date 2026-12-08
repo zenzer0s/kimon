@@ -518,6 +518,7 @@ private fun HourlyFocusCardContent(
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
     val stubColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
 
@@ -570,12 +571,12 @@ private fun HourlyFocusCardContent(
                     color = if (isInspecting) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+                        MaterialTheme.colorScheme.tertiaryContainer
                     },
                     contentColor = if (isInspecting) {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        MaterialTheme.colorScheme.onTertiaryContainer
                     }
                 ) {
                     Text(
@@ -692,7 +693,9 @@ private fun HourlyFocusCardContent(
                         if (fraction > 0.002f) {
                             val barHeight = (fraction * usableHeight).coerceAtLeast(barWidth)
                             val barTop = yBottom - barHeight
+                            val isPeak = peakEntry?.index == h
                             val barColor = when {
+                                selectedHour == null && isPeak -> tertiaryColor
                                 selectedHour == null -> primaryColor
                                 isSelected -> primaryColor
                                 else -> primaryColor.copy(alpha = 0.36f)
@@ -753,7 +756,7 @@ private fun HourlyFocusCardContent(
             DaySoftStatTile(
                 value = peakEntry?.let { formatHourLabel(it.index) } ?: "—",
                 label = "Peak hour",
-                valueColor = if (peakEntry != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                valueColor = if (peakEntry != null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
             DaySoftStatTile(

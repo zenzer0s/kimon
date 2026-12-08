@@ -535,11 +535,30 @@ private fun PlanSummaryHeroCard(
     val trackStroke = with(density) { Stroke(width = 4.5.dp.toPx(), cap = StrokeCap.Round) }
 
     val estimatedRemainingMinutes = remainingPomodoros * focusDurationMinutes.coerceAtLeast(1)
+    val isAllDone = activeCount == 0 && totalCount > 0
+    val heroContainerColor by animateColorAsState(
+        targetValue = if (isAllDone) {
+            MaterialTheme.colorScheme.tertiaryContainer
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "planHeroContainer"
+    )
+    val heroContentColor by animateColorAsState(
+        targetValue = if (isAllDone) {
+            MaterialTheme.colorScheme.onTertiaryContainer
+        } else {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        },
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "planHeroContent"
+    )
 
     Surface(
         shape = PlanHeroShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        color = heroContainerColor,
+        contentColor = heroContentColor,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -556,7 +575,7 @@ private fun PlanSummaryHeroCard(
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.2.sp
                     ),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                    color = heroContentColor.copy(alpha = 0.78f)
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -590,7 +609,7 @@ private fun PlanSummaryHeroCard(
                             letterSpacing = (-1.0).sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = heroContentColor
                     )
                 }
 
@@ -606,7 +625,7 @@ private fun PlanSummaryHeroCard(
                         fontWeight = FontWeight.Medium,
                         fontFeatureSettings = "tnum"
                     ),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                    color = heroContentColor.copy(alpha = 0.8f)
                 )
             }
 
@@ -619,8 +638,8 @@ private fun PlanSummaryHeroCard(
                 CircularWavyProgressIndicator(
                     progress = { animatedProgress },
                     modifier = Modifier.size(74.dp),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f),
+                    color = heroContentColor,
+                    trackColor = heroContentColor.copy(alpha = 0.16f),
                     stroke = ringStroke,
                     trackStroke = trackStroke,
                     amplitude = { p -> if (p > 0.02f) 0.7f else 0f },
@@ -638,7 +657,7 @@ private fun PlanSummaryHeroCard(
                             fontSize = 18.sp,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                        color = heroContentColor
                     )
                     Text(
                         text = "done",
@@ -646,7 +665,7 @@ private fun PlanSummaryHeroCard(
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Medium
                         ),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
+                        color = heroContentColor.copy(alpha = 0.72f)
                     )
                 }
             }
@@ -689,8 +708,8 @@ private fun PlanCategoryFilterRow(
             Surface(
                 onClick = { onSelectCategory(if (isSelected) null else category) },
                 shape = CircleShape,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else CustomColors.cardContainerColor,
-                contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                color = if (isSelected) MaterialTheme.colorScheme.tertiaryContainer else CustomColors.cardContainerColor,
+                contentColor = if (isSelected) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface
             ) {
                 Text(
                     text = category,

@@ -251,10 +251,11 @@ fun OverviewTab(
             }
         }
 
-        // 2. Streak — Crisp Inline Icon + Tonal Hierarchy + Wavy Record Bar
+        // 2. Streak — Full Expressive Tertiary Container Accent Card + Wavy Record Bar
         Surface(
             shape = ExpressiveCardShape,
-            color = CustomColors.cardContainerColor,
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             modifier = Modifier.fillMaxWidth()
         ) {
             val isNewBest = stats.currentStreak > 0 && stats.currentStreak >= stats.bestStreak
@@ -268,6 +269,7 @@ fun OverviewTab(
                 animationSpec = MaterialTheme.motionScheme.slowSpatialSpec(),
                 label = "editorialStreakProgress"
             )
+            val onTertiaryContainer = MaterialTheme.colorScheme.onTertiaryContainer
 
             Column(
                 modifier = Modifier
@@ -286,14 +288,14 @@ fun OverviewTab(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.5.sp
                         ),
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = onTertiaryContainer
                     )
 
                     if (isNewBest) {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                            color = MaterialTheme.colorScheme.tertiary,
+                            contentColor = MaterialTheme.colorScheme.onTertiary
                         ) {
                             Text(
                                 text = "Personal best",
@@ -317,7 +319,8 @@ fun OverviewTab(
                         value = stats.currentStreak.toString(),
                         unit = if (stats.currentStreak == 1) "day" else "days",
                         label = stringResource(R.string.label_current_streak),
-                        valueColor = if (stats.currentStreak > 0) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+                        valueColor = onTertiaryContainer,
+                        secondaryColor = onTertiaryContainer.copy(alpha = 0.76f),
                         modifier = Modifier.weight(1f)
                     )
 
@@ -326,14 +329,15 @@ fun OverviewTab(
                             .padding(horizontal = 16.dp)
                             .width(1.dp)
                             .fillMaxHeight(0.75f)
-                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+                            .background(onTertiaryContainer.copy(alpha = 0.2f))
                     )
 
                     EditorialStatColumn(
                         value = stats.bestStreak.toString(),
                         unit = if (stats.bestStreak == 1) "day" else "days",
                         label = stringResource(R.string.label_best_streak),
-                        valueColor = MaterialTheme.colorScheme.onSurface,
+                        valueColor = onTertiaryContainer.copy(alpha = 0.9f),
+                        secondaryColor = onTertiaryContainer.copy(alpha = 0.72f),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -342,8 +346,8 @@ fun OverviewTab(
                     LinearWavyProgressIndicator(
                         progress = { animatedStreakProgress },
                         modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.tertiary,
-                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
+                        color = onTertiaryContainer,
+                        trackColor = onTertiaryContainer.copy(alpha = 0.18f)
                     )
                 }
             }
@@ -438,6 +442,7 @@ private fun EditorialStatColumn(
     unit: String,
     label: String,
     valueColor: Color,
+    secondaryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -466,7 +471,7 @@ private fun EditorialStatColumn(
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = secondaryColor,
                 modifier = Modifier.alignByBaseline()
             )
         }
@@ -474,7 +479,7 @@ private fun EditorialStatColumn(
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = secondaryColor
         )
     }
 }
@@ -734,11 +739,15 @@ private fun MonthlyActivityCardContent(
         val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
         val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
         val onPrimaryContainerColor = MaterialTheme.colorScheme.onPrimaryContainer
+        val tertiaryColor = MaterialTheme.colorScheme.tertiary
+        val onTertiaryColor = MaterialTheme.colorScheme.onTertiary
+        val tertiaryContainerColor = MaterialTheme.colorScheme.tertiaryContainer
+        val onTertiaryContainerColor = MaterialTheme.colorScheme.onTertiaryContainer
         val surfaceContainerHighest = MaterialTheme.colorScheme.surfaceContainerHighest
         val onSurfaceColor = MaterialTheme.colorScheme.onSurface
         val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
         val todayCookieShape = MaterialShapes.Cookie7Sided.toShape()
-        val todayBorder = remember(primaryColor) { BorderStroke(1.5.dp, primaryColor) }
+        val todayBorder = remember(tertiaryColor) { BorderStroke(1.5.dp, tertiaryColor) }
 
         val gridEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         val gridSpatial = spring<IntOffset>(
@@ -797,17 +806,19 @@ private fun MonthlyActivityCardContent(
                                 }
 
                                 val cellBg = when {
+                                    cell.isToday && isFocused -> tertiaryColor
                                     isFocused && ratio > 0.66f -> primaryColor
                                     isFocused && ratio > 0.33f -> primaryColor.copy(alpha = 0.68f)
                                     isFocused -> primaryContainerColor
-                                    cell.isToday -> primaryContainerColor.copy(alpha = 0.7f)
+                                    cell.isToday -> tertiaryContainerColor
                                     cell.isFuture -> Color.Transparent
                                     else -> surfaceContainerHighest.copy(alpha = 0.32f)
                                 }
                                 val cellTextColor = when {
+                                    cell.isToday && isFocused -> onTertiaryColor
                                     isFocused && ratio > 0.33f -> onPrimaryColor
                                     isFocused -> onPrimaryContainerColor
-                                    cell.isToday -> primaryColor
+                                    cell.isToday -> onTertiaryContainerColor
                                     cell.isFuture -> onSurfaceVariantColor.copy(alpha = 0.3f)
                                     else -> onSurfaceColor.copy(alpha = 0.72f)
                                 }

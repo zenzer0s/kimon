@@ -5,6 +5,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.zenzeros.kimon.R
 
 /**
@@ -384,40 +385,60 @@ enum class AppTheme(
      */
     fun getLightColorScheme(): ColorScheme {
         if (this == NothingOS) return NothingLightColorScheme
-        val surfaceTint = primaryLight.copy(alpha = 0.05f).compositeOver(backgroundLight)
+        val pContainer = primaryLight.copy(alpha = 0.22f).compositeOver(Color.White)
+        val onPContainer = primaryLight.darken(0.26f)
+        val sContainer = secondaryLight.copy(alpha = 0.20f).compositeOver(Color.White)
+        val onSContainer = secondaryLight.darken(0.26f)
+        val tContainer = tertiaryLight.copy(alpha = 0.22f).compositeOver(Color.White)
+        val onTContainer = tertiaryLight.darken(0.26f)
+
         return lightColorScheme(
             primary = primaryLight,
-            onPrimary = Color.White,
-            primaryContainer = primaryLight.copy(alpha = 0.15f).compositeOver(Color.White),
-            onPrimaryContainer = primaryLight.darken(0.3f),
+            onPrimary = primaryLight.onAccentColor(),
+            primaryContainer = pContainer,
+            onPrimaryContainer = onPContainer,
             secondary = secondaryLight,
-            onSecondary = Color.White,
-            secondaryContainer = secondaryLight.copy(alpha = 0.15f).compositeOver(Color.White),
-            onSecondaryContainer = secondaryLight.darken(0.3f),
+            onSecondary = secondaryLight.onAccentColor(),
+            secondaryContainer = sContainer,
+            onSecondaryContainer = onSContainer,
             tertiary = tertiaryLight,
-            onTertiary = Color.White,
-            tertiaryContainer = tertiaryLight.copy(alpha = 0.15f).compositeOver(Color.White),
-            onTertiaryContainer = tertiaryLight.darken(0.3f),
+            onTertiary = tertiaryLight.onAccentColor(),
+            tertiaryContainer = tContainer,
+            onTertiaryContainer = onTContainer,
             error = Color(0xFFBA1A1A),
             onError = Color.White,
             errorContainer = Color(0xFFFFDAD6),
-            onErrorContainer = Color(0xFF93000A),
+            onErrorContainer = Color(0xFF410002),
             background = backgroundLight,
             onBackground = Color(0xFF1C1B1F),
             surface = backgroundLight,
             onSurface = Color(0xFF1C1B1F),
             surfaceVariant = primaryLight.copy(alpha = 0.08f).compositeOver(Color(0xFFF0F0F0)),
             onSurfaceVariant = Color(0xFF49454F),
-            outline = secondaryLight.copy(alpha = 0.5f).compositeOver(Color(0xFF79747E)),
-            outlineVariant = primaryLight.copy(alpha = 0.12f).compositeOver(Color(0xFFCAC4D0)),
+            outline = secondaryLight.copy(alpha = 0.45f).compositeOver(Color(0xFF79747E)),
+            outlineVariant = primaryLight.copy(alpha = 0.14f).compositeOver(Color(0xFFCAC4D0)),
             inverseSurface = backgroundDark,
             inverseOnSurface = Color(0xFFF4EFF4),
             inversePrimary = primaryDark,
-            surfaceContainerLowest = backgroundLight,
-            surfaceContainerLow = surfaceTint,
-            surfaceContainer = primaryLight.copy(alpha = 0.06f).compositeOver(backgroundLight),
-            surfaceContainerHigh = primaryLight.copy(alpha = 0.08f).compositeOver(backgroundLight),
-            surfaceContainerHighest = primaryLight.copy(alpha = 0.11f).compositeOver(backgroundLight),
+            surfaceDim = primaryLight.copy(alpha = 0.10f).compositeOver(backgroundLight.darken(0.06f)),
+            surfaceBright = backgroundLight,
+            surfaceContainerLowest = backgroundLight.lighten(0.45f),
+            surfaceContainerLow = primaryLight.copy(alpha = 0.035f).compositeOver(backgroundLight),
+            surfaceContainer = primaryLight.copy(alpha = 0.065f).compositeOver(backgroundLight),
+            surfaceContainerHigh = primaryLight.copy(alpha = 0.095f).compositeOver(backgroundLight),
+            surfaceContainerHighest = primaryLight.copy(alpha = 0.13f).compositeOver(backgroundLight),
+            primaryFixed = pContainer,
+            primaryFixedDim = primaryLight.copy(alpha = 0.28f).compositeOver(Color.White),
+            onPrimaryFixed = onPContainer,
+            onPrimaryFixedVariant = primaryLight.darken(0.25f),
+            secondaryFixed = sContainer,
+            secondaryFixedDim = secondaryLight.copy(alpha = 0.28f).compositeOver(Color.White),
+            onSecondaryFixed = onSContainer,
+            onSecondaryFixedVariant = secondaryLight.darken(0.25f),
+            tertiaryFixed = tContainer,
+            tertiaryFixedDim = tertiaryLight.copy(alpha = 0.28f).compositeOver(Color.White),
+            onTertiaryFixed = onTContainer,
+            onTertiaryFixedVariant = tertiaryLight.darken(0.25f),
         )
     }
 
@@ -426,20 +447,30 @@ enum class AppTheme(
      */
     fun getDarkColorScheme(): ColorScheme {
         if (this == NothingOS) return NothingDarkColorScheme
-        val surfaceTint = primaryDark.copy(alpha = 0.05f).compositeOver(backgroundDark)
+        val pContainer = primaryLight.darken(0.42f).copy(alpha = 0.85f).compositeOver(backgroundDark)
+        val onPContainer = primaryDark.lighten(0.28f)
+        val sContainer = secondaryLight.darken(0.42f).copy(alpha = 0.85f).compositeOver(backgroundDark)
+        val onSContainer = secondaryDark.lighten(0.28f)
+        val tContainer = tertiaryLight.darken(0.42f).copy(alpha = 0.85f).compositeOver(backgroundDark)
+        val onTContainer = tertiaryDark.lighten(0.28f)
+
+        val pFixed = primaryLight.copy(alpha = 0.16f).compositeOver(Color.White)
+        val sFixed = secondaryLight.copy(alpha = 0.16f).compositeOver(Color.White)
+        val tFixed = tertiaryLight.copy(alpha = 0.16f).compositeOver(Color.White)
+
         return darkColorScheme(
             primary = primaryDark,
-            onPrimary = primaryLight.darken(0.5f),
-            primaryContainer = primaryLight.darken(0.3f),
-            onPrimaryContainer = primaryDark.lighten(0.1f),
+            onPrimary = primaryDark.onAccentColor(),
+            primaryContainer = pContainer,
+            onPrimaryContainer = onPContainer,
             secondary = secondaryDark,
-            onSecondary = secondaryLight.darken(0.5f),
-            secondaryContainer = secondaryLight.darken(0.3f),
-            onSecondaryContainer = secondaryDark.lighten(0.1f),
+            onSecondary = secondaryDark.onAccentColor(),
+            secondaryContainer = sContainer,
+            onSecondaryContainer = onSContainer,
             tertiary = tertiaryDark,
-            onTertiary = tertiaryLight.darken(0.5f),
-            tertiaryContainer = tertiaryLight.darken(0.3f),
-            onTertiaryContainer = tertiaryDark.lighten(0.1f),
+            onTertiary = tertiaryDark.onAccentColor(),
+            tertiaryContainer = tContainer,
+            onTertiaryContainer = onTContainer,
             error = Color(0xFFFFB4AB),
             onError = Color(0xFF690005),
             errorContainer = Color(0xFF93000A),
@@ -451,15 +482,29 @@ enum class AppTheme(
             surfaceVariant = primaryDark.copy(alpha = 0.12f).compositeOver(Color(0xFF2A2A2A)),
             onSurfaceVariant = Color(0xFFCAC4D0),
             outline = secondaryDark.copy(alpha = 0.4f).compositeOver(Color(0xFF938F99)),
-            outlineVariant = primaryDark.copy(alpha = 0.15f).compositeOver(Color(0xFF49454F)),
+            outlineVariant = primaryDark.copy(alpha = 0.16f).compositeOver(Color(0xFF49454F)),
             inverseSurface = backgroundLight,
             inverseOnSurface = Color(0xFF313033),
             inversePrimary = primaryLight,
-            surfaceContainerLowest = backgroundDark.darken(0.2f),
-            surfaceContainerLow = surfaceTint,
-            surfaceContainer = primaryDark.copy(alpha = 0.05f).compositeOver(backgroundDark),
-            surfaceContainerHigh = primaryDark.copy(alpha = 0.08f).compositeOver(backgroundDark),
-            surfaceContainerHighest = primaryDark.copy(alpha = 0.11f).compositeOver(backgroundDark),
+            surfaceDim = backgroundDark.darken(0.15f),
+            surfaceBright = primaryDark.copy(alpha = 0.14f).compositeOver(backgroundDark.lighten(0.14f)),
+            surfaceContainerLowest = backgroundDark.darken(0.28f),
+            surfaceContainerLow = primaryDark.copy(alpha = 0.03f).compositeOver(backgroundDark),
+            surfaceContainer = primaryDark.copy(alpha = 0.06f).compositeOver(backgroundDark),
+            surfaceContainerHigh = primaryDark.copy(alpha = 0.095f).compositeOver(backgroundDark),
+            surfaceContainerHighest = primaryDark.copy(alpha = 0.135f).compositeOver(backgroundDark),
+            primaryFixed = pFixed,
+            primaryFixedDim = primaryLight.copy(alpha = 0.28f).compositeOver(Color.White),
+            onPrimaryFixed = primaryLight.darken(0.45f),
+            onPrimaryFixedVariant = primaryLight.darken(0.25f),
+            secondaryFixed = sFixed,
+            secondaryFixedDim = secondaryLight.copy(alpha = 0.28f).compositeOver(Color.White),
+            onSecondaryFixed = secondaryLight.darken(0.45f),
+            onSecondaryFixedVariant = secondaryLight.darken(0.25f),
+            tertiaryFixed = tFixed,
+            tertiaryFixedDim = tertiaryLight.copy(alpha = 0.28f).compositeOver(Color.White),
+            onTertiaryFixed = tertiaryLight.darken(0.45f),
+            onTertiaryFixedVariant = tertiaryLight.darken(0.25f),
         )
     }
 
@@ -472,25 +517,25 @@ enum class AppTheme(
                 background = Color.Black,
                 surface = Color.Black,
                 surfaceDim = Color.Black,
-                surfaceBright = Color(0xFF181818),
+                surfaceBright = Color(0xFF26292D),
                 surfaceContainerLowest = Color.Black,
                 surfaceContainerLow = Color.Black,
-                surfaceContainer = Color.Black,
-                surfaceContainerHigh = Color(0xFF141414),
-                surfaceContainerHighest = Color(0xFF1E1E1E)
+                surfaceContainer = Color(0xFF0E1012),
+                surfaceContainerHigh = Color(0xFF17191C),
+                surfaceContainerHighest = Color(0xFF232529)
             )
         }
         return getDarkColorScheme().copy(
             background = Color.Black,
             surface = Color.Black,
-            surfaceVariant = primaryDark.copy(alpha = 0.08f).compositeOver(Color(0xFF1A1A1A)),
-            surfaceContainer = Color(0xFF0A0A0A),
-            surfaceContainerLow = Color(0xFF050505),
-            surfaceContainerLowest = Color.Black,
-            surfaceContainerHigh = primaryDark.copy(alpha = 0.05f).compositeOver(Color(0xFF151515)),
-            surfaceContainerHighest = primaryDark.copy(alpha = 0.08f).compositeOver(Color(0xFF1F1F1F)),
             surfaceDim = Color.Black,
             surfaceBright = primaryDark.copy(alpha = 0.06f).compositeOver(Color(0xFF2A2A2A)),
+            surfaceVariant = primaryDark.copy(alpha = 0.08f).compositeOver(Color(0xFF1A1A1A)),
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color.Black,
+            surfaceContainer = primaryDark.copy(alpha = 0.03f).compositeOver(Color(0xFF0E0E0E)),
+            surfaceContainerHigh = primaryDark.copy(alpha = 0.05f).compositeOver(Color(0xFF171717)),
+            surfaceContainerHighest = primaryDark.copy(alpha = 0.08f).compositeOver(Color(0xFF232323)),
         )
     }
 }
@@ -525,18 +570,30 @@ val NothingDarkColorScheme = darkColorScheme(
     outline = Color(0xFF33353A),
     outlineVariant = Color(0xFF222428),
     error = Color(0xFFD71921),
-    onError = Color.White
+    onError = Color.White,
+    primaryFixed = Color(0xFFFBE9EA),
+    primaryFixedDim = Color(0xFFFFB4AB),
+    onPrimaryFixed = Color(0xFF3B090C),
+    onPrimaryFixedVariant = Color(0xFF690005),
+    secondaryFixed = Color(0xFFE7E9E9),
+    secondaryFixedDim = Color(0xFFC8C8C8),
+    onSecondaryFixed = Color(0xFF06080A),
+    onSecondaryFixedVariant = Color(0xFF2B2D2F),
+    tertiaryFixed = Color(0xFFFFDAD6),
+    tertiaryFixedDim = Color(0xFFFFB4AB),
+    onTertiaryFixed = Color(0xFF410002),
+    onTertiaryFixedVariant = Color(0xFF690005),
 )
 
 val NothingLightColorScheme = lightColorScheme(
     primary = Color(0xFFD71921),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFFFFF),
-    onPrimaryContainer = Color(0xFF06080A),
+    primaryContainer = Color(0xFFFBE9EA),
+    onPrimaryContainer = Color(0xFF3B090C),
     inversePrimary = Color(0xFFFFB4AB),
     secondary = Color(0xFF06080A),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE7E9E9),
+    secondaryContainer = Color(0xFFE4E7E8),
     onSecondaryContainer = Color(0xFF06080A),
     tertiary = Color(0xFFD71921),
     onTertiary = Color.White,
@@ -553,15 +610,34 @@ val NothingLightColorScheme = lightColorScheme(
     surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color(0xFFF0F2F2),
     surfaceContainer = Color(0xFFE7E9E9),
-    surfaceContainerHigh = Color(0xFFFFFFFF),
-    surfaceContainerHighest = Color(0xFFD7D8D8),
+    surfaceContainerHigh = Color(0xFFDFE2E3),
+    surfaceContainerHighest = Color(0xFFD5D8DA),
     outline = Color(0xFFC8C8C8),
     outlineVariant = Color(0xFFD7D8D8),
     error = Color(0xFFD71921),
-    onError = Color.White
+    onError = Color.White,
+    primaryFixed = Color(0xFFFBE9EA),
+    primaryFixedDim = Color(0xFFFFB4AB),
+    onPrimaryFixed = Color(0xFF3B090C),
+    onPrimaryFixedVariant = Color(0xFF690005),
+    secondaryFixed = Color(0xFFE4E7E8),
+    secondaryFixedDim = Color(0xFFC8C8C8),
+    onSecondaryFixed = Color(0xFF06080A),
+    onSecondaryFixedVariant = Color(0xFF2B2D2F),
+    tertiaryFixed = Color(0xFFFFDAD6),
+    tertiaryFixedDim = Color(0xFFFFB4AB),
+    onTertiaryFixed = Color(0xFF410002),
+    onTertiaryFixedVariant = Color(0xFF690005),
 )
 
 // Extension functions for color manipulation
+private fun Color.onAccentColor(): Color {
+    return if (luminance() > 0.36f) {
+        darken(0.72f)
+    } else {
+        Color.White
+    }
+}
 private fun Color.darken(factor: Float): Color {
     return Color(
         red = (red * (1 - factor)).coerceIn(0f, 1f),

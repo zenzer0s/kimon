@@ -134,7 +134,7 @@ fun AnalyzeScreen(
                         checkedContainerColor = MaterialTheme.colorScheme.primary,
                         checkedContentColor = MaterialTheme.colorScheme.onPrimary
                     ),
-                    border = if (isSelected) null else CustomColors.cardBorder,
+                    border = null,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)

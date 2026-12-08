@@ -34,6 +34,7 @@ import kotlin.math.sin
 fun ConcentricPomodoroDial(
     remainingSeconds: Int,
     isTickAnimation: Boolean = false,
+    isBreakMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -105,11 +106,11 @@ fun ConcentricPomodoroDial(
     val centerMinutesText = String.format(java.util.Locale.US, "%02d", minutes)
     val pillSecondsText = String.format(java.util.Locale.US, "%02d", seconds)
 
-    // Theme color tokens
-    val centerTextColor = MaterialTheme.colorScheme.onBackground.toArgb()
-    val pillTextColor = MaterialTheme.colorScheme.onPrimaryContainer.toArgb()
-    val pillBorderColor = MaterialTheme.colorScheme.primary.toArgb()
-    val pillFillColor = MaterialTheme.colorScheme.primaryContainer.toArgb()
+    // Theme color tokens (shifts to complementary tertiary palette during breaks)
+    val centerTextColor = MaterialTheme.colorScheme.onSurface.toArgb()
+    val pillTextColor = (if (isBreakMode) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer).toArgb()
+    val pillBorderColor = (if (isBreakMode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary).toArgb()
+    val pillFillColor = (if (isBreakMode) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer).toArgb()
     val tickColor = MaterialTheme.colorScheme.onSurfaceVariant.toArgb()
     val bgCircleColor = MaterialTheme.colorScheme.surfaceContainerHigh.toArgb()
 

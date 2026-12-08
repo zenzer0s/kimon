@@ -609,13 +609,36 @@ fun KimonApp(
                     }
                     val dockRestartRotation = remember { Animatable(0f) }
 
+                    val isBreakTimer = pomodoroUiState.currentMode != com.zenzeros.kimon.ui.pomodoro.PomodoroMode.FOCUS
+                    val dockToolbarContainerColor by animateColorAsState(
+                        targetValue = if (showTimerDock && isBreakTimer) {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "dockToolbarContainerColor"
+                    )
+                    val dockToolbarContentColor by animateColorAsState(
+                        targetValue = if (showTimerDock && isBreakTimer) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "dockToolbarContentColor"
+                    )
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         HorizontalFloatingToolbar(
                             expanded = true,
-                            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+                            colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(
+                                toolbarContainerColor = dockToolbarContainerColor,
+                                toolbarContentColor = dockToolbarContentColor
+                            ),
                             expandedShadowElevation = 6.dp
                         ) {
                             val dockEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -661,7 +684,7 @@ fun KimonApp(
                                             interactionSource = tabsInteraction,
                                             shape = RoundedCornerShape(tabsCorner),
                                             color = Color.Transparent,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                            contentColor = dockToolbarContentColor
                                         ) {
                                             Box(
                                                 modifier = Modifier.size(44.dp),
@@ -680,7 +703,7 @@ fun KimonApp(
                                                 .padding(horizontal = 4.dp)
                                                 .width(1.dp)
                                                 .height(22.dp)
-                                                .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.2f))
+                                                .background(dockToolbarContentColor.copy(alpha = 0.22f))
                                         )
 
                                         val restartInteraction = remember { MutableInteractionSource() }
@@ -708,7 +731,7 @@ fun KimonApp(
                                             interactionSource = restartInteraction,
                                             shape = RoundedCornerShape(restartCorner),
                                             color = Color.Transparent,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                            contentColor = dockToolbarContentColor
                                         ) {
                                             Box(
                                                 modifier = Modifier.size(44.dp),
@@ -741,7 +764,7 @@ fun KimonApp(
                                             interactionSource = skipInteraction,
                                             shape = RoundedCornerShape(skipCorner),
                                             color = Color.Transparent,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                            contentColor = dockToolbarContentColor
                                         ) {
                                             Box(
                                                 modifier = Modifier.size(44.dp),
@@ -790,7 +813,7 @@ fun KimonApp(
                                                 targetValue = if (isSelected) {
                                                     MaterialTheme.colorScheme.onPrimary
                                                 } else {
-                                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
                                                 },
                                                 animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                                 label = "dockPillContent"
@@ -965,23 +988,23 @@ fun KimonApp(
                                     targetValue = if (isRunningFab) {
                                         MaterialTheme.colorScheme.surfaceContainerHigh
                                     } else {
-                                        MaterialTheme.colorScheme.primary
+                                        MaterialTheme.colorScheme.tertiary
                                     },
                                     animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                     label = "companionFabBg"
                                 )
                                 val fabContent by animateColorAsState(
                                     targetValue = if (isRunningFab) {
-                                        MaterialTheme.colorScheme.primary
+                                        MaterialTheme.colorScheme.tertiary
                                     } else {
-                                        MaterialTheme.colorScheme.onPrimary
+                                        MaterialTheme.colorScheme.onTertiary
                                     },
                                     animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                     label = "companionFabContent"
                                 )
                                 val fabBorderColor by animateColorAsState(
                                     targetValue = if (isRunningFab) {
-                                        MaterialTheme.colorScheme.primary
+                                        MaterialTheme.colorScheme.tertiary
                                     } else {
                                         Color.Transparent
                                     },

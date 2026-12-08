@@ -298,12 +298,15 @@ fun YearTab(
             )
         }
 
-        // 4. Personal Records Card — Best Day / Best Week / Best Month (Borderless Soft Tonal Row)
+        // 4. Personal Records Card — Expressive Tertiary Container Accent Card
         Surface(
             shape = YearCardShape,
-            color = CustomColors.cardContainerColor,
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
             modifier = Modifier.fillMaxWidth()
         ) {
+            val onTertiary = MaterialTheme.colorScheme.onTertiaryContainer
+            val recordTileBg = onTertiary.copy(alpha = 0.09f)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -316,7 +319,7 @@ fun YearTab(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 14.5.sp
                     ),
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = onTertiary
                 )
 
                 Row(
@@ -326,17 +329,25 @@ fun YearTab(
                     YearSoftStatTile(
                         value = if (stats.bestDaySeconds > 0L) AnalyzeViewModel.formatDuration(stats.bestDaySeconds) else "—",
                         label = stringResource(R.string.label_best_day),
-                        valueColor = if (stats.bestDaySeconds > 0L) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        valueColor = onTertiary,
+                        labelColor = onTertiary.copy(alpha = 0.76f),
+                        containerColor = recordTileBg,
                         modifier = Modifier.weight(1f)
                     )
                     YearSoftStatTile(
                         value = if (stats.bestWeekSeconds > 0L) AnalyzeViewModel.formatDuration(stats.bestWeekSeconds) else "—",
                         label = stringResource(R.string.label_best_week),
+                        valueColor = onTertiary,
+                        labelColor = onTertiary.copy(alpha = 0.76f),
+                        containerColor = recordTileBg,
                         modifier = Modifier.weight(1f)
                     )
                     YearSoftStatTile(
                         value = if (stats.bestMonthSeconds > 0L) AnalyzeViewModel.formatDuration(stats.bestMonthSeconds) else "—",
                         label = stringResource(R.string.label_best_month),
+                        valueColor = onTertiary,
+                        labelColor = onTertiary.copy(alpha = 0.76f),
+                        containerColor = recordTileBg,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -558,6 +569,7 @@ private fun YearlyMonthlyChartCardContent(
 
     val primaryColor = MaterialTheme.colorScheme.primary
     val primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)
     val stubColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
 
@@ -636,8 +648,8 @@ private fun YearlyMonthlyChartCardContent(
                 bestMonthEntry != null -> {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                     ) {
                         Text(
                             text = "Peak ${MONTH_SHORT_LABELS[bestMonthEntry.index]} · ${AnalyzeViewModel.formatDuration(bestMonthEntry.value * 60L)}",
@@ -754,7 +766,9 @@ private fun YearlyMonthlyChartCardContent(
                         if (fraction > 0.002f) {
                             val barHeight = (fraction * usableHeight).coerceAtLeast(barWidth * 0.7f)
                             val barTop = yBottom - barHeight
+                            val isPeakMonth = bestMonthEntry?.index == m
                             val barColor = when {
+                                selectedMonthIndex == null && isPeakMonth -> tertiaryColor
                                 selectedMonthIndex == null -> if (m == currentMonthIndex) primaryColor else primaryColor.copy(alpha = 0.85f)
                                 isSelected -> primaryColor
                                 else -> primaryColor.copy(alpha = 0.34f)
@@ -1110,11 +1124,13 @@ private fun YearSoftStatTile(
     value: String,
     label: String,
     modifier: Modifier = Modifier,
-    valueColor: Color = MaterialTheme.colorScheme.onSurface
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    labelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
 ) {
     Surface(
         shape = YearSoftTileShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+        color = containerColor,
         modifier = modifier
     ) {
         Column(
@@ -1140,7 +1156,7 @@ private fun YearSoftStatTile(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

@@ -35,63 +35,48 @@ object CustomColors {
     val cardContainerColor: androidx.compose.ui.graphics.Color
         @Composable get() {
             val config = LocalKimonThemeConfig.current
-            return when {
-                config.isAmoled -> colorScheme.surfaceContainerHigh
-                config.isNothingOs && config.isDark -> androidx.compose.ui.graphics.Color(0xFF1B1D1F)
-                config.isNothingOs && !config.isDark -> androidx.compose.ui.graphics.Color(0xFFFFFFFF)
-                config.isDark -> colorScheme.surfaceContainerHigh
-                else -> colorScheme.surfaceContainerLowest
+            return if (config.isDark) {
+                colorScheme.surfaceContainerHigh
+            } else {
+                colorScheme.surfaceContainerLowest
             }
         }
 
     val cardBorder: androidx.compose.foundation.BorderStroke
         @Composable get() {
             val config = LocalKimonThemeConfig.current
-            return when {
-                config.isAmoled -> androidx.compose.foundation.BorderStroke(
-                    width = 1.dp,
-                    color = colorScheme.outlineVariant.copy(alpha = 0.15f)
+            return androidx.compose.foundation.BorderStroke(
+                width = 1.dp,
+                color = colorScheme.outlineVariant.copy(
+                    alpha = when {
+                        config.isAmoled -> 0.18f
+                        config.isDark -> 0.22f
+                        else -> 0.35f
+                    }
                 )
-                config.isNothingOs && config.isDark -> androidx.compose.foundation.BorderStroke(
-                    width = 1.dp,
-                    color = androidx.compose.ui.graphics.Color(0xFF2B2D2F)
-                )
-                config.isNothingOs && !config.isDark -> androidx.compose.foundation.BorderStroke(
-                    width = 1.dp,
-                    color = androidx.compose.ui.graphics.Color(0xFFD7D8D8)
-                )
-                config.isDark -> androidx.compose.foundation.BorderStroke(
-                    width = 1.dp,
-                    color = colorScheme.outlineVariant.copy(alpha = 0.2f)
-                )
-                else -> androidx.compose.foundation.BorderStroke(
-                    width = 1.dp,
-                    color = colorScheme.outlineVariant.copy(alpha = 0.35f)
-                )
-            }
+            )
         }
 
     val innerCardContainerColor: androidx.compose.ui.graphics.Color
         @Composable get() {
             val config = LocalKimonThemeConfig.current
-            return when {
-                config.isAmoled -> colorScheme.surfaceContainer
-                config.isNothingOs && config.isDark -> androidx.compose.ui.graphics.Color(0xFF2B2D2F)
-                config.isNothingOs && !config.isDark -> androidx.compose.ui.graphics.Color(0xFFE7E9E9)
-                else -> colorScheme.surfaceContainerLow
+            return if (config.isAmoled) {
+                colorScheme.surfaceContainer
+            } else {
+                colorScheme.surfaceContainerLow
             }
         }
 
     val innerCardBorderColor: androidx.compose.ui.graphics.Color
         @Composable get() {
             val config = LocalKimonThemeConfig.current
-            return when {
-                config.isAmoled -> colorScheme.outlineVariant.copy(alpha = 0.2f)
-                config.isNothingOs && config.isDark -> androidx.compose.ui.graphics.Color(0xFF33353A)
-                config.isNothingOs && !config.isDark -> androidx.compose.ui.graphics.Color(0xFFC8C8C8)
-                config.isDark -> colorScheme.outlineVariant.copy(alpha = 0.25f)
-                else -> colorScheme.outlineVariant.copy(alpha = 0.45f)
-            }
+            return colorScheme.outlineVariant.copy(
+                alpha = when {
+                    config.isAmoled -> 0.22f
+                    config.isDark -> 0.25f
+                    else -> 0.42f
+                }
+            )
         }
 
     val listItemColors: ListItemColors

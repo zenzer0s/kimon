@@ -13,6 +13,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 
 @Composable
@@ -29,17 +30,20 @@ fun KimonTheme(
     val colorScheme: ColorScheme = when {
         appTheme.isDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             when {
-                isAmoled -> dynamicDarkColorScheme(context).copy(
-                    background = Color.Black,
-                    surface = Color.Black,
-                    surfaceDim = Color.Black,
-                    surfaceBright = Color(0xFF181818),
-                    surfaceContainerLowest = Color.Black,
-                    surfaceContainerLow = Color.Black,
-                    surfaceContainer = Color.Black,
-                    surfaceContainerHigh = Color(0xFF141414),
-                    surfaceContainerHighest = Color(0xFF1E1E1E)
-                )
+                isAmoled -> {
+                    val base = dynamicDarkColorScheme(context)
+                    base.copy(
+                        background = Color.Black,
+                        surface = Color.Black,
+                        surfaceDim = Color.Black,
+                        surfaceBright = base.primary.copy(alpha = 0.06f).compositeOver(Color(0xFF2A2A2A)),
+                        surfaceContainerLowest = Color.Black,
+                        surfaceContainerLow = Color.Black,
+                        surfaceContainer = base.primary.copy(alpha = 0.03f).compositeOver(Color(0xFF0E0E0E)),
+                        surfaceContainerHigh = base.primary.copy(alpha = 0.05f).compositeOver(Color(0xFF171717)),
+                        surfaceContainerHighest = base.primary.copy(alpha = 0.08f).compositeOver(Color(0xFF232323))
+                    )
+                }
                 darkTheme -> dynamicDarkColorScheme(context)
                 else -> dynamicLightColorScheme(context)
             }

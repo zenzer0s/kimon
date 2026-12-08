@@ -2,6 +2,7 @@
 
 package com.zenzeros.kimon.ui.pomodoro
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -30,6 +31,7 @@ fun WavyRingPomodoroClock(
     remainingSeconds: Int,
     totalSeconds: Int,
     isRunning: Boolean,
+    isBreakMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val progress = if (totalSeconds > 0) {
@@ -58,6 +60,12 @@ fun WavyRingPomodoroClock(
     val seconds = remainingSeconds % 60
     val formatted = String.format(Locale.US, "%02d:%02d", minutes, seconds)
 
+    val ringColor by animateColorAsState(
+        targetValue = if (isBreakMode) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "wavyRingModeColor"
+    )
+
     Box(
         modifier = modifier.size(310.dp),
         contentAlignment = Alignment.Center
@@ -65,7 +73,7 @@ fun WavyRingPomodoroClock(
         CircularWavyProgressIndicator(
             progress = { animatedProgress },
             modifier = Modifier.size(292.dp),
-            color = MaterialTheme.colorScheme.primary,
+            color = ringColor,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
             stroke = ringStroke,
             trackStroke = trackStroke,
@@ -82,7 +90,7 @@ fun WavyRingPomodoroClock(
                 letterSpacing = (-1.5).sp,
                 fontFeatureSettings = "tnum"
             ),
-            color = MaterialTheme.colorScheme.onBackground,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(bottom = 26.dp)
         )
     }

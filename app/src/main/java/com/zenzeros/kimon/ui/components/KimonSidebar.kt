@@ -86,7 +86,6 @@ fun KimonSidebarSheet(
                 },
                 shape = RoundedCornerShape(22.dp),
                 color = CustomColors.cardContainerColor,
-                border = CustomColors.cardBorder,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -171,7 +170,7 @@ fun KimonSidebarSheet(
                     {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            color = MaterialTheme.colorScheme.tertiaryContainer
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
@@ -182,7 +181,7 @@ fun KimonSidebarSheet(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
+                                        .background(MaterialTheme.colorScheme.onTertiaryContainer)
                                 )
                                 Text(
                                     text = formattedTimer,
@@ -190,7 +189,7 @@ fun KimonSidebarSheet(
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer
                                 )
                             }
                         }
@@ -292,7 +291,7 @@ private fun SidebarWorkspaceItem(
 ) {
     val containerColor by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
+            MaterialTheme.colorScheme.secondaryContainer
         } else {
             Color.Transparent
         },
@@ -301,7 +300,7 @@ private fun SidebarWorkspaceItem(
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.onPrimaryContainer
+            MaterialTheme.colorScheme.onSecondaryContainer
         } else {
             MaterialTheme.colorScheme.onSurface
         },

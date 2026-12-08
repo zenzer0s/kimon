@@ -296,7 +296,8 @@ fun FocusScreen(
                             WavyRingPomodoroClock(
                                 remainingSeconds = remainingSeconds,
                                 totalSeconds = totalSeconds,
-                                isRunning = isRunning
+                                isRunning = isRunning,
+                                isBreakMode = currentMode != PomodoroMode.FOCUS
                             )
 
                             Surface(
@@ -326,7 +327,8 @@ fun FocusScreen(
                         ) {
                             ConcentricPomodoroDial(
                                 remainingSeconds = remainingSeconds,
-                                isTickAnimation = dialTickAnimation
+                                isTickAnimation = dialTickAnimation,
+                                isBreakMode = currentMode != PomodoroMode.FOCUS
                             )
 
                             // Integrated Center Tag Complication (Below big minutes text)

@@ -592,8 +592,8 @@ private fun WeeklyTrendsCardContent(
                 bestDayEntry != null -> {
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                     ) {
                         Text(
                             text = "Best ${WEEK_DAY_LABELS[bestDayEntry.index]} · ${AnalyzeViewModel.formatDuration(bestDayEntry.value * 60L)}",
@@ -712,7 +712,9 @@ private fun WeeklyTrendsCardContent(
                         if (fraction > 0.002f) {
                             val barHeight = (fraction * usableHeight).coerceAtLeast(barWidth * 0.65f)
                             val barTop = yBottom - barHeight
+                            val isBestDay = bestDayEntry?.index == i
                             val barColor = when {
+                                selectedDayIndex == null && isBestDay -> tertiaryColor
                                 selectedDayIndex == null -> if (i == todayDayIndex) primaryColor else primaryColor.copy(alpha = 0.85f)
                                 isSelected -> primaryColor
                                 else -> primaryColor.copy(alpha = 0.34f)
@@ -808,7 +810,7 @@ private fun WeeklyTrendsCardContent(
             WeekSoftStatTile(
                 value = bestDayEntry?.let { AnalyzeViewModel.formatDuration(it.value * 60L) } ?: "—",
                 label = bestDayEntry?.let { "Best · ${WEEK_DAY_LABELS[it.index]}" } ?: stringResource(R.string.label_best_day),
-                valueColor = if (bestDayEntry != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                valueColor = if (bestDayEntry != null) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
             )
             WeekSoftStatTile(
