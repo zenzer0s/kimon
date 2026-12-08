@@ -123,6 +123,14 @@ import com.zenzeros.kimon.ui.theme.KimonTheme
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
 import kotlinx.coroutines.launch
 
+private enum class CompanionFabMode {
+    NONE,
+    ADD_TASK,
+    TIMER_START,
+    TIMER_PAUSE,
+    TIMER_RESUME
+}
+
 private enum class KimonTab(val titleRes: Int, val iconRes: Int) {
     FOCUS(R.string.tab_focus, R.drawable.ic_focus),
     ANALYZE(R.string.tab_analyze, R.drawable.ic_analyze),
@@ -232,6 +240,7 @@ fun KimonApp(
         pageCount = { enabledTabs.size }
     )
     var selectedTabIndex by remember { mutableIntStateOf(0) }
+    var isPlanAddingTask by remember { mutableStateOf(false) }
     LaunchedEffect(enabledTabs.size) {
         if (selectedTabIndex >= enabledTabs.size) {
             selectedTabIndex = (enabledTabs.size - 1).coerceAtLeast(0)
@@ -482,7 +491,11 @@ fun KimonApp(
                                     showStepCounter = settingsState.stepCounterEnabled
                                 )
                                 KimonTab.STEPS -> StepScreen()
-                                KimonTab.PLAN -> PlanScreen()
+                                KimonTab.PLAN -> PlanScreen(
+                                    isAddingTask = isPlanAddingTask,
+                                    onOpenAddTask = { isPlanAddingTask = true },
+                                    onDismissAddTask = { isPlanAddingTask = false }
+                                )
                                 KimonTab.FOCUS -> FocusScreen(
                                     remainingSeconds = pomodoroUiState.remainingSeconds,
                                     totalSeconds = pomodoroUiState.totalSeconds,
@@ -561,6 +574,7 @@ fun KimonApp(
                     val navHaptic = LocalHapticFeedback.current
                     val currentTab = enabledTabs.getOrNull(selectedTabIndex)
                     val isOnFocusTab = currentTab == KimonTab.FOCUS
+                    val isOnPlanTab = currentTab == KimonTab.PLAN
                     val isTimerRunning = pomodoroUiState.timerStatus == TimerStatus.RUNNING
                     val isTimerPaused = pomodoroUiState.timerStatus == TimerStatus.PAUSED
                     val isTimerActive = pomodoroUiState.timerStatus != TimerStatus.IDLE
@@ -571,9 +585,27 @@ fun KimonApp(
                             showNavOverride = false
                         }
                     }
+                    LaunchedEffect(isOnPlanTab, isSettingsOpen) {
+                        if (!isOnPlanTab || isSettingsOpen) {
+                            isPlanAddingTask = false
+                        }
+                    }
 
                     val showTimerDock = isOnFocusTab && isTimerActive && !showNavOverride
-                    val showCompanionFab = isOnFocusTab || isTimerActive
+                    val companionFabMode = when {
+                        isOnPlanTab -> CompanionFabMode.ADD_TASK
+                        isOnFocusTab && isTimerRunning -> CompanionFabMode.TIMER_PAUSE
+                        isOnFocusTab && isTimerPaused -> CompanionFabMode.TIMER_RESUME
+                        isOnFocusTab -> CompanionFabMode.TIMER_START
+                        isTimerRunning -> CompanionFabMode.TIMER_PAUSE
+                        isTimerPaused -> CompanionFabMode.TIMER_RESUME
+                        else -> CompanionFabMode.NONE
+                    }
+                    val showCompanionFab = companionFabMode != CompanionFabMode.NONE
+                    var lastVisibleFabMode by remember { mutableStateOf(CompanionFabMode.TIMER_START) }
+                    if (companionFabMode != CompanionFabMode.NONE) {
+                        lastVisibleFabMode = companionFabMode
+                    }
                     val dockRestartRotation = remember { Animatable(0f) }
 
                     Row(
@@ -853,7 +885,7 @@ fun KimonApp(
                             }
                         }
 
-                        // Companion Morphing Start / Pause / Resume FAB
+                        // Companion Morphing FAB (Plan Add Task / Focus Start / Pause / Resume)
                         AnimatedVisibility(
                             visible = showCompanionFab,
                             enter = fadeIn(animationSpec = tween(180)) +
@@ -887,12 +919,15 @@ fun KimonApp(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Spacer(modifier = Modifier.width(10.dp))
 
+                                val displayedFabMode = lastVisibleFabMode
+                                val isRunningFab = displayedFabMode == CompanionFabMode.TIMER_PAUSE
                                 val fabInteraction = remember { MutableInteractionSource() }
                                 val fabPressed by fabInteraction.collectIsPressedAsState()
                                 val fabCorner by animateDpAsState(
                                     targetValue = when {
                                         fabPressed -> 12.dp
-                                        isTimerRunning -> 16.dp
+                                        isRunningFab -> 16.dp
+                                        displayedFabMode == CompanionFabMode.ADD_TASK -> 18.dp
                                         else -> 28.dp
                                     },
                                     animationSpec = spring(
@@ -902,7 +937,7 @@ fun KimonApp(
                                     label = "companionFabCorner"
                                 )
                                 val fabBg by animateColorAsState(
-                                    targetValue = if (isTimerRunning) {
+                                    targetValue = if (isRunningFab) {
                                         MaterialTheme.colorScheme.surface
                                     } else {
                                         MaterialTheme.colorScheme.primary
@@ -911,7 +946,7 @@ fun KimonApp(
                                     label = "companionFabBg"
                                 )
                                 val fabContent by animateColorAsState(
-                                    targetValue = if (isTimerRunning) {
+                                    targetValue = if (isRunningFab) {
                                         MaterialTheme.colorScheme.primary
                                     } else {
                                         MaterialTheme.colorScheme.onPrimary
@@ -919,21 +954,35 @@ fun KimonApp(
                                     animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                     label = "companionFabContent"
                                 )
+                                val addIconRotation by animateFloatAsState(
+                                    targetValue = if (displayedFabMode == CompanionFabMode.ADD_TASK && isPlanAddingTask) {
+                                        45f
+                                    } else {
+                                        0f
+                                    },
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium
+                                    ),
+                                    label = "companionAddIconRotation"
+                                )
 
                                 Surface(
                                     onClick = {
                                         navHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        if (isTimerRunning) {
-                                            pomodoroViewModel.pauseTimer()
-                                        } else {
-                                            pomodoroViewModel.startTimer()
+                                        when (displayedFabMode) {
+                                            CompanionFabMode.ADD_TASK -> isPlanAddingTask = true
+                                            CompanionFabMode.TIMER_PAUSE -> pomodoroViewModel.pauseTimer()
+                                            CompanionFabMode.TIMER_START,
+                                            CompanionFabMode.TIMER_RESUME -> pomodoroViewModel.startTimer()
+                                            CompanionFabMode.NONE -> {}
                                         }
                                     },
                                     interactionSource = fabInteraction,
                                     shape = RoundedCornerShape(fabCorner),
                                     color = fabBg,
                                     contentColor = fabContent,
-                                    border = if (isTimerRunning) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                                    border = if (isRunningFab) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                                     shadowElevation = 6.dp,
                                     modifier = Modifier.size(56.dp)
                                 ) {
@@ -944,22 +993,38 @@ fun KimonApp(
                                     )
                                     Box(contentAlignment = Alignment.Center) {
                                         AnimatedContent(
-                                            targetState = isTimerRunning,
+                                            targetState = displayedFabMode,
                                             transitionSpec = {
                                                 (fadeIn(fabIconEffects) + scaleIn(fabIconSpatial, initialScale = 0.85f)) togetherWith
                                                     (fadeOut(fabIconEffects) + scaleOut(fabIconSpatial, targetScale = 0.85f))
                                             },
                                             label = "companionFabIcon"
-                                        ) { running ->
-                                            Icon(
-                                                painter = painterResource(if (running) R.drawable.ic_pause else R.drawable.ic_start),
-                                                contentDescription = when {
-                                                    running -> stringResource(R.string.timer_pause)
-                                                    isTimerPaused -> stringResource(R.string.timer_resume)
-                                                    else -> stringResource(R.string.timer_start)
-                                                },
-                                                modifier = Modifier.size(24.dp)
-                                            )
+                                        ) { mode ->
+                                            when (mode) {
+                                                CompanionFabMode.ADD_TASK -> Icon(
+                                                    painter = painterResource(R.drawable.ic_add),
+                                                    contentDescription = stringResource(R.string.plan_action_add_task),
+                                                    modifier = Modifier
+                                                        .size(24.dp)
+                                                        .graphicsLayer { rotationZ = addIconRotation }
+                                                )
+                                                CompanionFabMode.TIMER_PAUSE -> Icon(
+                                                    painter = painterResource(R.drawable.ic_pause),
+                                                    contentDescription = stringResource(R.string.timer_pause),
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                                CompanionFabMode.TIMER_START,
+                                                CompanionFabMode.TIMER_RESUME,
+                                                CompanionFabMode.NONE -> Icon(
+                                                    painter = painterResource(R.drawable.ic_start),
+                                                    contentDescription = if (mode == CompanionFabMode.TIMER_RESUME) {
+                                                        stringResource(R.string.timer_resume)
+                                                    } else {
+                                                        stringResource(R.string.timer_start)
+                                                    },
+                                                    modifier = Modifier.size(24.dp)
+                                                )
+                                            }
                                         }
                                     }
                                 }

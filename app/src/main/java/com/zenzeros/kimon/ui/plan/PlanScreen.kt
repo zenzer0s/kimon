@@ -20,8 +20,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,11 +41,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
@@ -100,6 +97,9 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun PlanScreen(
+    isAddingTask: Boolean = false,
+    onOpenAddTask: () -> Unit = {},
+    onDismissAddTask: () -> Unit = {},
     viewModel: PlanViewModel = viewModel(
         factory = PlanViewModel.Factory(
             taskRepository = (LocalContext.current.applicationContext as KimonApplication).taskRepository,
@@ -110,7 +110,6 @@ fun PlanScreen(
 ) {
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     val tags by viewModel.tags.collectAsStateWithLifecycle()
-    var isAddingTask by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val lazyListState = rememberLazyListState()
@@ -221,14 +220,16 @@ fun PlanScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(bottom = 86.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     AnalyzeEmptyState(
                         icon = R.drawable.ic_plan,
                         message = stringResource(R.string.plan_empty_tasks),
                         actionText = stringResource(R.string.plan_action_add_task),
-                        onActionClick = { isAddingTask = true }
+                        onActionClick = onOpenAddTask
                     )
                 }
             } else {
@@ -241,7 +242,7 @@ fun PlanScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     contentPadding = PaddingValues(
                         top = 4.dp,
-                        bottom = 168.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        bottom = 104.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     )
                 ) {
                     // Active Tasks Section
@@ -339,7 +340,10 @@ fun PlanScreen(
 
                                 FilledTonalButton(
                                     onClick = { viewModel.clearCompletedTasks() },
-                                    shape = RoundedCornerShape(8.dp),
+                                    shapes = ButtonDefaults.shapes(
+                                        shape = CircleShape,
+                                        pressedShape = RoundedCornerShape(8.dp)
+                                    ),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier.height(30.dp)
                                 ) {
@@ -382,59 +386,9 @@ fun PlanScreen(
                 }
             }
         }
-
-        // 2. Material 3 Expressive Morphing Floating Action Button
-        val fabHaptic = LocalHapticFeedback.current
-        val fabInteractionSource = remember { MutableInteractionSource() }
-        val isFabPressed by fabInteractionSource.collectIsPressedAsState()
-        val fabCorner by animateDpAsState(
-            targetValue = if (isFabPressed) 14.dp else 28.dp,
-            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-            label = "fabCornerMorph"
-        )
-        val fabScale by animateFloatAsState(
-            targetValue = if (isFabPressed) 0.92f else 1f,
-            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-            label = "fabPressScale"
-        )
-        val fabIconRotation by animateFloatAsState(
-            targetValue = if (isAddingTask) 45f else 0f,
-            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-            label = "fabIconRotation"
-        )
-
-        FloatingActionButton(
-            onClick = {
-                fabHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                isAddingTask = true
-            },
-            interactionSource = fabInteractionSource,
-            shape = RoundedCornerShape(fabCorner),
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(bottom = 92.dp, end = 4.dp)
-                .graphicsLayer {
-                    scaleX = fabScale
-                    scaleY = fabScale
-                }
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_add),
-                contentDescription = stringResource(R.string.plan_action_add_task),
-                modifier = Modifier
-                    .size(24.dp)
-                    .graphicsLayer {
-                        rotationZ = fabIconRotation
-                    }
-            )
-        }
     }
 
-    // 3. Add Task BottomSheet
+    // 2. Add Task BottomSheet
     if (isAddingTask) {
         AddTaskBottomSheet(
             sheetState = sheetState,
@@ -442,7 +396,7 @@ fun PlanScreen(
             onAddTask = { title, category, pomodoros ->
                 viewModel.addTask(title = title, category = category, pomodoros = pomodoros)
             },
-            onDismissRequest = { isAddingTask = false }
+            onDismissRequest = onDismissAddTask
         )
     }
 }
