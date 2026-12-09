@@ -5,6 +5,9 @@ on:
     branches: [master]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -27,7 +30,7 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleDebug
 
       - name: Lint
-        run: ./gradlew lint
+        run: ./gradlew lintDebug
         continue-on-error: true
 
       - name: Upload reports
