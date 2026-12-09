@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.zenzeros.kimon.data.local.dao.FocusSessionDao
 import com.zenzeros.kimon.data.local.dao.HabitDao
+import com.zenzeros.kimon.data.local.dao.SleepClassifyDao
 import com.zenzeros.kimon.data.local.dao.SleepSessionDao
 import com.zenzeros.kimon.data.local.dao.StepRecordDao
 import com.zenzeros.kimon.data.local.dao.TagDao
@@ -14,6 +15,7 @@ import com.zenzeros.kimon.data.local.dao.TaskDao
 import com.zenzeros.kimon.data.local.entity.FocusSessionEntity
 import com.zenzeros.kimon.data.local.entity.HabitEntity
 import com.zenzeros.kimon.data.local.entity.HabitLogEntity
+import com.zenzeros.kimon.data.local.entity.SleepClassifyEntity
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
 import com.zenzeros.kimon.data.local.entity.StepRecordEntity
 import com.zenzeros.kimon.data.local.entity.TagEntity
@@ -29,11 +31,12 @@ import kotlinx.coroutines.launch
         TagEntity::class,
         TaskEntity::class,
         SleepSessionEntity::class,
+        SleepClassifyEntity::class,
         StepRecordEntity::class,
         HabitEntity::class,
         HabitLogEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class KimonDatabase : RoomDatabase() {
@@ -42,6 +45,7 @@ abstract class KimonDatabase : RoomDatabase() {
     abstract fun tagDao(): TagDao
     abstract fun taskDao(): TaskDao
     abstract fun sleepSessionDao(): SleepSessionDao
+    abstract fun sleepClassifyDao(): SleepClassifyDao
     abstract fun stepRecordDao(): StepRecordDao
     abstract fun habitDao(): HabitDao
 

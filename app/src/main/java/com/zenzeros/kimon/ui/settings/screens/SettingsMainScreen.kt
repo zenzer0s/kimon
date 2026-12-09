@@ -114,6 +114,11 @@ fun SettingsMainScreen(
 
         if (activityRecognitionGranted) {
             kimonApp.sleepMonitorManager.startSleepMonitoring(
+                bedtimeHour = state.bedtimeHour,
+                bedtimeMinute = state.bedtimeMinute,
+                wakeHour = state.wakeHour,
+                wakeMinute = state.wakeMinute,
+                force = true,
                 onSuccess = { onToggleSleepMonitoring(true) },
                 onFailure = {
                     Toast.makeText(context, "Failed to start Google Sleep API: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()
@@ -140,6 +145,11 @@ fun SettingsMainScreen(
                 sleepPermissionsLauncher.launch(permissions.toTypedArray())
             } else {
                 kimonApp.sleepMonitorManager.startSleepMonitoring(
+                    bedtimeHour = state.bedtimeHour,
+                    bedtimeMinute = state.bedtimeMinute,
+                    wakeHour = state.wakeHour,
+                    wakeMinute = state.wakeMinute,
+                    force = true,
                     onSuccess = { onToggleSleepMonitoring(true) },
                     onFailure = {
                         Toast.makeText(context, "Failed to start Google Sleep API: ${it.localizedMessage}", Toast.LENGTH_SHORT).show()

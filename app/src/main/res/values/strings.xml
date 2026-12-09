@@ -87,6 +87,7 @@
     <string name="tag_delete_confirm_message">Delete \"%1$s\"? Past focus sessions keep their history but lose this tag label. This can\'t be undone.</string>
     <string name="tag_name_placeholder">Tag name</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
     <string name="action_create">Create</string>
     <string name="action_save">Save</string>
 
@@ -244,7 +245,15 @@
     <string name="sleep_weekly_trend">Weekly Sleep Trend</string>
     <string name="sleep_action_sync">Sync Health Connect</string>
     <string name="sleep_action_log_manual">Log Sleep</string>
+    <string name="sleep_action_edit">Edit Sleep</string>
     <string name="sleep_empty_history">No sleep sessions recorded yet.\nSleep tracking will automatically log your rest.</string>
+    <string name="settings_section_sleep_accuracy">Schedule &amp; Accuracy</string>
+    <string name="settings_sleep_status_title">Sleep Monitor</string>
+    <string name="settings_sleep_window_bedtime">Target Bedtime</string>
+    <string name="settings_sleep_window_wake">Target Wake-Up</string>
+    <string name="settings_sleep_usage_fusion">Screen Activity Fusion</string>
+    <string name="settings_sleep_usage_fusion_desc">Use screen lock/unlock events (0% battery) to sharpen wake times and recover missed nights</string>
+    <string name="settings_sleep_usage_permission_hint">Grant Usage Access to sharpen bedtime &amp; wake-up accuracy</string>
 
     <string name="settings_section_data">Data &amp; Backup</string>
     <string name="settings_data_desc">Backup, restore &amp; manage data</string>

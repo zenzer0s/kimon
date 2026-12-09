@@ -2,6 +2,7 @@
 
 package com.zenzeros.kimon.ui.sleep
 
+import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -39,22 +40,35 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,12 +96,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
+import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
+import com.zenzeros.kimon.service.sleep.SleepFusionEngine
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.components.expressiveDirectionalTextTransition
 import com.zenzeros.kimon.ui.theme.CustomColors
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -108,11 +125,19 @@ fun SleepScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val scrollState = rememberScrollState()
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
 
-    val timeFormatter = remember { DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()) }
+    LaunchedEffect(Unit) {
+        viewModel.refreshAndReconcile(force = false)
+    }
+
+    val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+    val timeFormatter = remember(is24Hour) {
+        DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", Locale.getDefault())
+    }
     val zone = remember { ZoneId.systemDefault() }
     val today = LocalDate.now(zone)
     val selectedDate = state.selectedDate ?: today
@@ -122,6 +147,9 @@ fun SleepScreen(
     val durationMinutes = state.displayedDurationMinutes
     val goalMinutes = state.sleepGoalMinutes.coerceAtLeast(60)
     val goalPercentage = ((durationMinutes.toFloat() / goalMinutes.toFloat()) * 100f).toInt()
+
+    var showSleepEditorSheet by remember { mutableStateOf(false) }
+    var editingSession by remember { mutableStateOf<SleepSessionEntity?>(null) }
 
     Column(
         modifier = modifier
@@ -332,14 +360,55 @@ fun SleepScreen(
                         .padding(horizontal = 20.dp, vertical = 20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text(
-                        text = "Sleep schedule",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.5.sp
-                        ),
-                        color = onTertiary
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Sleep schedule",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.5.sp
+                                ),
+                                color = onTertiary
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = onTertiary.copy(alpha = 0.12f),
+                                contentColor = onTertiary
+                            ) {
+                                Text(
+                                    text = SleepFusionEngine.formatSourceLabel(activeSession.source),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.sp
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp)
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                editingSession = activeSession
+                                showSleepEditorSheet = true
+                            },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_edit),
+                                contentDescription = stringResource(R.string.sleep_action_edit),
+                                tint = onTertiary.copy(alpha = 0.85f),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
 
                     Row(
                         modifier = Modifier
@@ -445,7 +514,7 @@ fun SleepScreen(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Sleep sessions sync automatically from Sleep Monitoring or Health Connect.",
+                        text = "Sleep sessions sync automatically from Sleep Monitoring, Screen Activity, or Health Connect.",
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 12.5.sp,
                             lineHeight = 18.sp
@@ -453,6 +522,26 @@ fun SleepScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            editingSession = null
+                            showSleepEditorSheet = true
+                        },
+                        shape = CircleShape
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_add),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.sleep_action_log_manual),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
@@ -481,6 +570,294 @@ fun SleepScreen(
             modifier = Modifier
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .height(96.dp)
+        )
+    }
+
+    if (showSleepEditorSheet) {
+        SleepLogBottomSheet(
+            targetDate = selectedDate,
+            existingSession = editingSession,
+            defaultBedtimeHour = state.targetBedtimeHour,
+            defaultBedtimeMinute = state.targetBedtimeMinute,
+            defaultWakeHour = state.targetWakeHour,
+            defaultWakeMinute = state.targetWakeMinute,
+            is24Hour = is24Hour,
+            onDismiss = { showSleepEditorSheet = false },
+            onSave = { startMs, endMs ->
+                viewModel.saveManualSleep(
+                    existingId = editingSession?.id,
+                    startTimeEpochMs = startMs,
+                    endTimeEpochMs = endMs
+                )
+                showSleepEditorSheet = false
+            },
+            onDelete = editingSession?.let { sessionToDelete ->
+                {
+                    viewModel.deleteSession(sessionToDelete)
+                    showSleepEditorSheet = false
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SleepLogBottomSheet(
+    targetDate: LocalDate,
+    existingSession: SleepSessionEntity?,
+    defaultBedtimeHour: Int,
+    defaultBedtimeMinute: Int,
+    defaultWakeHour: Int,
+    defaultWakeMinute: Int,
+    is24Hour: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (startEpochMs: Long, endEpochMs: Long) -> Unit,
+    onDelete: (() -> Unit)?
+) {
+    val zone = remember { ZoneId.systemDefault() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val timeFormatter = remember(is24Hour) {
+        DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", Locale.getDefault())
+    }
+    val dateLabel = remember(targetDate) {
+        targetDate.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault()))
+    }
+
+    val initialBed = remember(existingSession, defaultBedtimeHour, defaultBedtimeMinute) {
+        if (existingSession != null) {
+            Instant.ofEpochMilli(existingSession.startTimeEpochMs).atZone(zone).toLocalTime()
+        } else {
+            LocalTime.of(defaultBedtimeHour.coerceIn(0, 23), defaultBedtimeMinute.coerceIn(0, 59))
+        }
+    }
+    val initialWake = remember(existingSession, defaultWakeHour, defaultWakeMinute) {
+        if (existingSession != null) {
+            Instant.ofEpochMilli(existingSession.endTimeEpochMs).atZone(zone).toLocalTime()
+        } else {
+            LocalTime.of(defaultWakeHour.coerceIn(0, 23), defaultWakeMinute.coerceIn(0, 59))
+        }
+    }
+
+    var bedHour by remember { mutableIntStateOf(initialBed.hour) }
+    var bedMinute by remember { mutableIntStateOf(initialBed.minute) }
+    var wakeHour by remember { mutableIntStateOf(initialWake.hour) }
+    var wakeMinute by remember { mutableIntStateOf(initialWake.minute) }
+    var activePicker by remember { mutableStateOf<String?>(null) }
+
+    val bedLocalTime = LocalTime.of(bedHour, bedMinute)
+    val wakeLocalTime = LocalTime.of(wakeHour, wakeMinute)
+
+    // If bedtime is after wake time (e.g., 23:00 -> 07:00), bedtime is the previous evening;
+    // if bedtime is before wake time (e.g., 02:30 -> 10:00), both fall on targetDate.
+    val wakeDateTime = targetDate.atTime(wakeLocalTime)
+    val bedDate = if (!bedLocalTime.isBefore(wakeLocalTime)) targetDate.minusDays(1) else targetDate
+    val bedDateTime = bedDate.atTime(bedLocalTime)
+
+    val startEpochMs = bedDateTime.atZone(zone).toInstant().toEpochMilli()
+    val endEpochMs = wakeDateTime.atZone(zone).toInstant().toEpochMilli()
+    val durationMinutes = ((endEpochMs - startEpochMs) / 60_000L).coerceAtLeast(0L)
+    val isValidDuration = durationMinutes in 15L..960L
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(
+                            if (existingSession != null) R.string.sleep_action_edit else R.string.sleep_action_log_manual
+                        ),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = dateLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ) {
+                    Text(
+                        text = if (isValidDuration) SleepViewModel.formatDuration(durationMinutes) else "Invalid",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = { activePicker = "bed" },
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_bed),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.sleep_bedtime),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = bedLocalTime.format(timeFormatter),
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = { activePicker = "wake" },
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_sunrise),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.sleep_wake_up),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = wakeLocalTime.format(timeFormatter),
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = if (onDelete != null) Arrangement.SpaceBetween else Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onDelete != null) {
+                    TextButton(onClick = onDelete) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_delete),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.action_delete),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onDismiss) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                    Button(
+                        onClick = { onSave(startEpochMs, endEpochMs) },
+                        enabled = isValidDuration,
+                        shape = CircleShape
+                    ) {
+                        Text(stringResource(R.string.action_save))
+                    }
+                }
+            }
+        }
+    }
+
+    if (activePicker != null) {
+        val isBed = activePicker == "bed"
+        val pickerState = rememberTimePickerState(
+            initialHour = if (isBed) bedHour else wakeHour,
+            initialMinute = if (isBed) bedMinute else wakeMinute,
+            is24Hour = is24Hour
+        )
+        AlertDialog(
+            onDismissRequest = { activePicker = null },
+            title = {
+                Text(stringResource(if (isBed) R.string.sleep_bedtime else R.string.sleep_wake_up))
+            },
+            text = { TimePicker(state = pickerState) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (isBed) {
+                            bedHour = pickerState.hour
+                            bedMinute = pickerState.minute
+                        } else {
+                            wakeHour = pickerState.hour
+                            wakeMinute = pickerState.minute
+                        }
+                        activePicker = null
+                    }
+                ) {
+                    Text(stringResource(R.string.action_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { activePicker = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
         )
     }
 }

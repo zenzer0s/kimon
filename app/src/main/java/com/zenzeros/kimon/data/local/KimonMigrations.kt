@@ -44,5 +44,11 @@ object KimonMigrations {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_habit_logs_dateString` ON `habit_logs` (`dateString`)")
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+    private val MIGRATION_8_9 = Migration(8, 9) { db ->
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `sleep_classify_samples` (`timestampEpochMs` INTEGER NOT NULL, `confidence` INTEGER NOT NULL, `motion` INTEGER NOT NULL, `light` INTEGER NOT NULL, PRIMARY KEY(`timestampEpochMs`))"
+        )
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
 }

@@ -46,12 +46,15 @@ data class SettingsUiState(
     val appTheme: AppTheme = AppTheme.Dynamic,
     val amoledBlack: Boolean = false,
     val sleepMonitoringEnabled: Boolean = false,
+    val sleepUsageFallbackEnabled: Boolean = true,
     val healthConnectSyncEnabled: Boolean = false,
     val sleepGoalMinutes: Int = 480,
     val sleepSummaryNotificationEnabled: Boolean = true,
     val bedtimeReminderEnabled: Boolean = false,
     val bedtimeHour: Int = 23,
     val bedtimeMinute: Int = 0,
+    val wakeHour: Int = 7,
+    val wakeMinute: Int = 0,
     val stepCounterEnabled: Boolean = true,
     val dailyStepGoal: Int = 8000,
     val stepGoalNotificationEnabled: Boolean = true,
@@ -99,6 +102,7 @@ class SettingsViewModel(
         val appTheme: AppTheme,
         val amoledBlack: Boolean,
         val sleepMonitoring: Boolean,
+        val sleepUsageFallback: Boolean,
         val healthConnect: Boolean,
         val sleepGoal: Int,
         val stepCounter: Boolean,
@@ -110,6 +114,8 @@ class SettingsViewModel(
         val bedtimeReminder: Boolean,
         val bedtimeHour: Int,
         val bedtimeMinute: Int,
+        val wakeHour: Int,
+        val wakeMinute: Int,
         val stepGoalNotif: Boolean,
         val habitReminder: Boolean,
         val habitHour: Int,
@@ -151,9 +157,10 @@ class SettingsViewModel(
             combine(
                 userSettingsRepository.themeMode,
                 userSettingsRepository.appTheme,
-                userSettingsRepository.amoledBlack
-            ) { mode, appTheme, amoled ->
-                Triple(mode, appTheme, amoled)
+                userSettingsRepository.amoledBlack,
+                userSettingsRepository.sleepUsageFallbackEnabled
+            ) { mode, appTheme, amoled, usageFallback ->
+                Tuple4(mode, appTheme, amoled, usageFallback)
             },
             combine(
                 userSettingsRepository.sleepMonitoringEnabled,
@@ -164,8 +171,18 @@ class SettingsViewModel(
             ) { sleep, hc, goal, steps, sGoal ->
                 Tuple5(sleep, hc, goal, steps, sGoal)
             }
-        ) { (mode, appTheme, amoled), (sleep, hc, goal, steps, sGoal) ->
-            SleepAndThemeGroup(mode, appTheme, amoled, sleep, hc, goal, steps, sGoal)
+        ) { themeUsage, (sleep, hc, goal, steps, sGoal) ->
+            SleepAndThemeGroup(
+                themeMode = themeUsage.a,
+                appTheme = themeUsage.b,
+                amoledBlack = themeUsage.c,
+                sleepMonitoring = sleep,
+                sleepUsageFallback = themeUsage.d,
+                healthConnect = hc,
+                sleepGoal = goal,
+                stepCounter = steps,
+                stepGoal = sGoal
+            )
         },
         combine(
             combine(
@@ -177,6 +194,10 @@ class SettingsViewModel(
                 Tuple4(summary, bedtimeOn, bHour, bMin)
             },
             combine(
+                userSettingsRepository.targetWakeHour,
+                userSettingsRepository.targetWakeMinute
+            ) { wHour, wMin -> wHour to wMin },
+            combine(
                 userSettingsRepository.stepGoalNotificationEnabled,
                 userSettingsRepository.habitReminderEnabled,
                 userSettingsRepository.habitReminderHour,
@@ -184,12 +205,14 @@ class SettingsViewModel(
             ) { stepGoalNotif, habitOn, hHour, hMin ->
                 Tuple4(stepGoalNotif, habitOn, hHour, hMin)
             }
-        ) { sleepNotif, otherNotif ->
+        ) { sleepNotif, wakeTime, otherNotif ->
             NotificationSettingsGroup(
                 sleepSummary = sleepNotif.a,
                 bedtimeReminder = sleepNotif.b,
                 bedtimeHour = sleepNotif.c,
                 bedtimeMinute = sleepNotif.d,
+                wakeHour = wakeTime.first,
+                wakeMinute = wakeTime.second,
                 stepGoalNotif = otherNotif.a,
                 habitReminder = otherNotif.b,
                 habitHour = otherNotif.c,
@@ -219,12 +242,15 @@ class SettingsViewModel(
             appTheme = appGroup.appTheme,
             amoledBlack = appGroup.amoledBlack,
             sleepMonitoringEnabled = appGroup.sleepMonitoring,
+            sleepUsageFallbackEnabled = appGroup.sleepUsageFallback,
             healthConnectSyncEnabled = appGroup.healthConnect,
             sleepGoalMinutes = appGroup.sleepGoal,
             sleepSummaryNotificationEnabled = notifGroup.sleepSummary,
             bedtimeReminderEnabled = notifGroup.bedtimeReminder,
             bedtimeHour = notifGroup.bedtimeHour,
             bedtimeMinute = notifGroup.bedtimeMinute,
+            wakeHour = notifGroup.wakeHour,
+            wakeMinute = notifGroup.wakeMinute,
             stepCounterEnabled = appGroup.stepCounter,
             dailyStepGoal = appGroup.stepGoal,
             stepGoalNotificationEnabled = notifGroup.stepGoalNotif,
@@ -326,6 +352,23 @@ class SettingsViewModel(
 
     fun toggleSleepMonitoring(enabled: Boolean) = viewModelScope.launch {
         userSettingsRepository.setSleepMonitoringEnabled(enabled)
+        if (enabled) {
+            runCatching { sleepRepository?.reconcileRecentSleep(force = true) }
+        }
+    }
+
+    fun toggleSleepUsageFallback(enabled: Boolean) = viewModelScope.launch {
+        userSettingsRepository.setSleepUsageFallbackEnabled(enabled)
+        if (enabled) {
+            runCatching { sleepRepository?.reconcileRecentSleep(force = true) }
+        }
+    }
+
+    fun reconcileSleepNow() = viewModelScope.launch {
+        runCatching {
+            sleepRepository?.sleepMonitorManager?.ensureRegisteredIfEnabled(userSettingsRepository, force = true)
+            sleepRepository?.reconcileRecentSleep(force = true)
+        }
     }
 
     fun toggleHealthConnectSync(enabled: Boolean) = viewModelScope.launch {
@@ -354,9 +397,19 @@ class SettingsViewModel(
 
     fun setBedtimeReminderTime(hour: Int, minute: Int) = viewModelScope.launch {
         userSettingsRepository.setTargetBedtime(hour, minute)
-        val context = application?.applicationContext ?: return@launch
-        if (userSettingsRepository.bedtimeReminderEnabled.first()) {
+        val context = application?.applicationContext
+        if (context != null && userSettingsRepository.bedtimeReminderEnabled.first()) {
             SleepReminderScheduler.schedule(context, hour, minute)
+        }
+        runCatching {
+            sleepRepository?.sleepMonitorManager?.ensureRegisteredIfEnabled(userSettingsRepository, force = true)
+        }
+    }
+
+    fun setTargetWakeTime(hour: Int, minute: Int) = viewModelScope.launch {
+        userSettingsRepository.setTargetWakeTime(hour, minute)
+        runCatching {
+            sleepRepository?.sleepMonitorManager?.ensureRegisteredIfEnabled(userSettingsRepository, force = true)
         }
     }
 

@@ -44,6 +44,8 @@ class KimonApplication : Application() {
         com.zenzeros.kimon.data.repository.SleepRepository(
             context = this,
             sleepSessionDao = database.sleepSessionDao(),
+            sleepClassifyDao = database.sleepClassifyDao(),
+            userSettingsRepository = userSettingsRepository,
             sleepMonitorManager = sleepMonitorManager,
             healthConnectManager = healthConnectManager
         )
@@ -78,9 +80,7 @@ class KimonApplication : Application() {
         KimonNotificationChannels.registerAll(this)
         applicationScope.launch {
             try {
-                if (userSettingsRepository.sleepMonitoringEnabled.first() && sleepMonitorManager.hasPermission()) {
-                    sleepMonitorManager.startSleepMonitoring()
-                }
+                sleepMonitorManager.ensureRegisteredIfEnabled(userSettingsRepository)
             } catch (_: Exception) {}
 
             try {

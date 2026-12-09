@@ -52,6 +52,7 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
 
         // Sleep Monitor
         val SLEEP_MONITORING_ENABLED = booleanPreferencesKey("sleep_monitoring_enabled")
+        val SLEEP_USAGE_FALLBACK_ENABLED = booleanPreferencesKey("sleep_usage_fallback_enabled")
         val HEALTH_CONNECT_SYNC_ENABLED = booleanPreferencesKey("health_connect_sync_enabled")
         val SLEEP_GOAL_MINUTES = intPreferencesKey("sleep_goal_minutes")
         val SLEEP_SCHEDULED_MODE = booleanPreferencesKey("sleep_scheduled_mode")
@@ -183,6 +184,10 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
 
     val sleepMonitoringEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.SLEEP_MONITORING_ENABLED] ?: false
+    }
+
+    val sleepUsageFallbackEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[PreferencesKeys.SLEEP_USAGE_FALLBACK_ENABLED] ?: true
     }
 
     val healthConnectSyncEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -405,6 +410,10 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
 
     suspend fun setSleepMonitoringEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[PreferencesKeys.SLEEP_MONITORING_ENABLED] = enabled }
+    }
+
+    suspend fun setSleepUsageFallbackEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[PreferencesKeys.SLEEP_USAGE_FALLBACK_ENABLED] = enabled }
     }
 
     suspend fun setHealthConnectSyncEnabled(enabled: Boolean) {

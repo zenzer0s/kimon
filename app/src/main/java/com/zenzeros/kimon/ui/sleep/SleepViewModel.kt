@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -32,21 +33,41 @@ data class SleepUiState(
     val selectedDayLabel: String? = null,
     val sleepScore: Int = 0,
     val sleepGoalMinutes: Int = 480,
+    val targetBedtimeHour: Int = 23,
+    val targetBedtimeMinute: Int = 0,
+    val targetWakeHour: Int = 7,
+    val targetWakeMinute: Int = 0,
     val recentNights: List<SleepNightPoint> = emptyList()
 )
 
 class SleepViewModel(
-    sleepRepository: SleepRepository,
+    private val sleepRepository: SleepRepository,
     userSettingsRepository: UserSettingsRepository
 ) : ViewModel() {
 
     private val _selectedDate = MutableStateFlow<LocalDate?>(null)
 
+    private data class SleepTargetPrefs(
+        val goalMinutes: Int,
+        val bedtimeHour: Int,
+        val bedtimeMinute: Int,
+        val wakeHour: Int,
+        val wakeMinute: Int
+    )
+
     val uiState: StateFlow<SleepUiState> = combine(
         sleepRepository.getAllSessions(),
-        userSettingsRepository.sleepGoalMinutes,
+        combine(
+            userSettingsRepository.sleepGoalMinutes,
+            userSettingsRepository.targetBedtimeHour,
+            userSettingsRepository.targetBedtimeMinute,
+            userSettingsRepository.targetWakeHour,
+            userSettingsRepository.targetWakeMinute
+        ) { goal, bHour, bMin, wHour, wMin ->
+            SleepTargetPrefs(goal, bHour, bMin, wHour, wMin)
+        },
         _selectedDate
-    ) { sessions, goalMinutes, selectedDate ->
+    ) { sessions, prefs, selectedDate ->
         val latest = sessions.firstOrNull()
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
@@ -77,14 +98,15 @@ class SleepViewModel(
             startEpochMs = daySessions.minOf { it.startTimeEpochMs }
             endEpochMs = daySessions.maxOf { it.endTimeEpochMs }
         } else {
-            primarySession = if (selectedDate == null) latest else null
-            totalDurationMins = primarySession?.durationMinutes ?: 0
-            startEpochMs = primarySession?.startTimeEpochMs
-            endEpochMs = primarySession?.endTimeEpochMs
+            // Never fall back to an older night under today's "Last night" header.
+            primarySession = null
+            totalDurationMins = 0L
+            startEpochMs = null
+            endEpochMs = null
         }
 
         val score = primarySession?.qualityScore ?: if (totalDurationMins > 0) {
-            val durationRatio = (totalDurationMins.toFloat() / goalMinutes.toFloat()).coerceIn(0f, 1.2f)
+            val durationRatio = (totalDurationMins.toFloat() / prefs.goalMinutes.toFloat()).coerceIn(0f, 1.2f)
             (durationRatio * 85).toInt().coerceIn(40, 100)
         } else 0
 
@@ -113,7 +135,11 @@ class SleepViewModel(
             selectedDate = selectedDate,
             selectedDayLabel = selectedDayLabel,
             sleepScore = score,
-            sleepGoalMinutes = goalMinutes,
+            sleepGoalMinutes = prefs.goalMinutes,
+            targetBedtimeHour = prefs.bedtimeHour,
+            targetBedtimeMinute = prefs.bedtimeMinute,
+            targetWakeHour = prefs.wakeHour,
+            targetWakeMinute = prefs.wakeMinute,
             recentNights = recentNights
         )
     }.stateIn(
@@ -121,6 +147,34 @@ class SleepViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = SleepUiState()
     )
+
+    fun refreshAndReconcile(force: Boolean = false) {
+        viewModelScope.launch {
+            runCatching { sleepRepository.reconcileRecentSleep(force = force) }
+        }
+    }
+
+    fun saveManualSleep(
+        existingId: Long? = null,
+        startTimeEpochMs: Long,
+        endTimeEpochMs: Long,
+        notes: String? = null
+    ) {
+        viewModelScope.launch {
+            sleepRepository.saveManualSession(
+                existingId = existingId,
+                startTimeEpochMs = startTimeEpochMs,
+                endTimeEpochMs = endTimeEpochMs,
+                notes = notes
+            )
+        }
+    }
+
+    fun deleteSession(session: SleepSessionEntity) {
+        viewModelScope.launch {
+            sleepRepository.deleteSession(session)
+        }
+    }
 
     fun previousDay() {
         val current = _selectedDate.value ?: LocalDate.now()

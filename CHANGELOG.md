@@ -8,6 +8,23 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+- **Multi-Signal Sleep Fusion Engine** (`SleepFusionEngine`):
+  - Confidence-based source hierarchy (`Manual` > `Health Connect` > `Google Sleep · Fused` > `Google Sleep` > `Sleep Sensors` > `Screen Activity`) that automatically upgrades overlapping sessions when higher-accuracy data arrives without overwriting manual entries.
+  - **Screen Activity Fusion (`UsageStatsManager`)**: optional 0%-battery overnight screen lock/unlock detector that sharpens Google Sleep API bedtime/wake boundaries, bridges brief midnight checks, and recovers missed nights on devices without CHRE hardware hubs or after GMS restarts.
+  - **Local `SleepClassifyEvent` Ring-Buffer** (Room v9, `MIGRATION_8_9`): retains 72 hours of periodic confidence, motion, and ambient light samples to score restlessness/environment and reconstruct missed nights if GMS drops a morning segment.
+  - **Multi-factor Sleep Quality Score (0–100)**: weighted across Duration vs. Goal (45%), Continuity & Restlessness (25%), Schedule Consistency (15%), and Dark-Room Environment & Confidence (15%).
+- **Manual Log / Edit / Delete Sleep** bottom sheet on the Sleep screen, plus a source badge on the Sleep Schedule card.
+- **Sleep Schedule & Accuracy settings**: live Sleep Monitor status pill (with 24h sensor sample count & tap-to-refresh), Screen Activity Fusion toggle with Usage Access shortcut, and Target Bedtime / Target Wake-Up pickers.
+
+### Changed
+- **Automatic Health Connect Sync**: pulls and pushes sleep sessions automatically on app resume and when opening the Sleep tab (instead of manual tap only).
+- **Release Pipeline**: R8 `mapping.txt` is now uploaded as a GitHub Actions workflow artifact rather than attached to public GitHub Releases.
+
+### Fixed
+- Fixed concurrent Google Sleep API double-registration race between `KimonApplication.onCreate()` and `KimonBootReceiver` using a serialized `Mutex` + cooldown, and added safe registration re-verification in `MainActivity.onStart()`.
+- Fixed misleading "Last night" UI fallback on the Sleep screen that previously displayed an older night under today's date when today had no recorded sleep.
+
 ## [1.2.0] - 2026-12-09
 
 ### Added

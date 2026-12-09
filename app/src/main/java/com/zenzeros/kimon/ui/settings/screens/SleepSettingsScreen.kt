@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonGroupDefaults
@@ -25,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -33,8 +35,10 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,11 +56,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.PermissionController
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.service.health.HealthConnectManager
 import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
+import com.zenzeros.kimon.service.sleep.UsageStatsSleepDetector
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.settings.SettingsUiEvent
 import com.zenzeros.kimon.ui.settings.SettingsUiState
@@ -78,6 +87,10 @@ fun SleepSettingsScreen(
     state: SettingsUiState,
     onToggleHealthConnectSync: (Boolean) -> Unit,
     onSetSleepGoal: (Int) -> Unit,
+    onToggleSleepUsageFallback: (Boolean) -> Unit = {},
+    onSetTargetBedtime: (Int, Int) -> Unit = { _, _ -> },
+    onSetTargetWakeTime: (Int, Int) -> Unit = { _, _ -> },
+    onReconcileSleep: () -> Unit = {},
     onToggleSleepSummaryNotification: (Boolean) -> Unit = {},
     onToggleBedtimeReminder: (Boolean) -> Unit = {},
     onSetBedtimeReminderTime: (Int, Int) -> Unit = { _, _ -> },
@@ -92,7 +105,33 @@ fun SleepSettingsScreen(
     val kimonApp = context.applicationContext as KimonApplication
     val haptic = LocalHapticFeedback.current
     val scrollState = rememberScrollState()
-    var showBedtimePicker by remember { mutableStateOf(false) }
+
+    var activeTimePicker by remember { mutableStateOf<String?>(null) }
+    var hasActivityPermission by remember { mutableStateOf(kimonApp.sleepMonitorManager.hasPermission()) }
+    var hasUsageAccess by remember { mutableStateOf(UsageStatsSleepDetector.hasUsageAccessPermission(context)) }
+    var recentSampleCount by remember { mutableIntStateOf(0) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val prevUsage = hasUsageAccess
+                hasActivityPermission = kimonApp.sleepMonitorManager.hasPermission()
+                hasUsageAccess = UsageStatsSleepDetector.hasUsageAccessPermission(context)
+                if (!prevUsage && hasUsageAccess && state.sleepUsageFallbackEnabled) {
+                    onReconcileSleep()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        recentSampleCount = runCatching {
+            kimonApp.sleepRepository.countRecentClassifySamples(24)
+        }.getOrDefault(0)
+    }
 
     val bedtimeNotifPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -109,6 +148,11 @@ fun SleepSettingsScreen(
     val bedtimeLabel = remember(state.bedtimeHour, state.bedtimeMinute, is24Hour, locale) {
         val pattern = if (is24Hour) "HH:mm" else "h:mm a"
         LocalTime.of(state.bedtimeHour.coerceIn(0, 23), state.bedtimeMinute.coerceIn(0, 59))
+            .format(DateTimeFormatter.ofPattern(pattern, locale))
+    }
+    val wakeLabel = remember(state.wakeHour, state.wakeMinute, is24Hour, locale) {
+        val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+        LocalTime.of(state.wakeHour.coerceIn(0, 23), state.wakeMinute.coerceIn(0, 59))
             .format(DateTimeFormatter.ofPattern(pattern, locale))
     }
 
@@ -142,6 +186,29 @@ fun SleepSettingsScreen(
     val sleepPresets = remember {
         listOf(420 to "7h", 450 to "7.5h", 480 to "8h", 540 to "9h")
     }
+    val isMonitorActive = state.sleepMonitoringEnabled && hasActivityPermission
+    val isUsageFusionActive = state.sleepUsageFallbackEnabled && hasUsageAccess
+    val isMonitorWarning = state.sleepMonitoringEnabled && !hasActivityPermission
+
+    val monitorStatusText = when {
+        isMonitorActive -> "Active"
+        isMonitorWarning -> "Needs access"
+        isUsageFusionActive -> "Screen only"
+        else -> "Paused"
+    }
+    val monitorSubtitle = remember(isMonitorActive, isUsageFusionActive, recentSampleCount) {
+        val sources = buildList {
+            if (isMonitorActive) add("Google Sleep")
+            if (isUsageFusionActive) add("Screen fusion")
+            if (recentSampleCount > 0) add("$recentSampleCount samples (24h)")
+        }
+        if (sources.isEmpty()) {
+            "Enable Sleep Tracking or Screen Activity Fusion"
+        } else {
+            "${sources.joinToString(" · ")} · Tap to refresh"
+        }
+    }
+
     val syncGroupCount = if (state.healthConnectSyncEnabled) 2 else 1
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -235,7 +302,89 @@ fun SleepSettingsScreen(
             )
 
             // ==========================================
-            // 2. Health Connect Sync
+            // 2. Schedule & Accuracy
+            // ==========================================
+            SettingsSectionHeader(title = stringResource(R.string.settings_section_sleep_accuracy))
+
+            SettingsNavListItem(
+                title = stringResource(R.string.settings_sleep_status_title),
+                subtitle = monitorSubtitle,
+                iconRes = R.drawable.ic_sensors,
+                index = 0,
+                count = 4,
+                onClick = {
+                    onReconcileSleep()
+                    Toast.makeText(context, "Sleep monitor refreshed", Toast.LENGTH_SHORT).show()
+                },
+                trailingContent = {
+                    val pillBg = when {
+                        isMonitorActive || isUsageFusionActive -> MaterialTheme.colorScheme.tertiaryContainer
+                        isMonitorWarning -> MaterialTheme.colorScheme.errorContainer
+                        else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    }
+                    val pillFg = when {
+                        isMonitorActive || isUsageFusionActive -> MaterialTheme.colorScheme.onTertiaryContainer
+                        isMonitorWarning -> MaterialTheme.colorScheme.onErrorContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = pillBg
+                    ) {
+                        Text(
+                            text = monitorStatusText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.5.sp
+                            ),
+                            color = pillFg,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            )
+
+            SettingsSwitchListItem(
+                title = stringResource(R.string.settings_sleep_usage_fusion),
+                subtitle = if (hasUsageAccess) {
+                    stringResource(R.string.settings_sleep_usage_fusion_desc)
+                } else {
+                    stringResource(R.string.settings_sleep_usage_permission_hint)
+                },
+                iconRes = R.drawable.ic_screen_awake,
+                checked = isUsageFusionActive,
+                index = 1,
+                count = 4,
+                onCheckedChange = { target ->
+                    if (target && !hasUsageAccess) {
+                        onToggleSleepUsageFallback(true)
+                        UsageStatsSleepDetector.openUsageAccessSettings(context)
+                    } else {
+                        onToggleSleepUsageFallback(target)
+                    }
+                }
+            )
+
+            SettingsNavListItem(
+                title = stringResource(R.string.settings_sleep_window_bedtime),
+                subtitle = bedtimeLabel,
+                iconRes = R.drawable.ic_bed,
+                index = 2,
+                count = 4,
+                onClick = { activeTimePicker = "bedtime" }
+            )
+
+            SettingsNavListItem(
+                title = stringResource(R.string.settings_sleep_window_wake),
+                subtitle = wakeLabel,
+                iconRes = R.drawable.ic_sunrise,
+                index = 3,
+                count = 4,
+                onClick = { activeTimePicker = "wake" }
+            )
+
+            // ==========================================
+            // 3. Health Connect Sync
             // ==========================================
             SettingsSectionHeader(title = stringResource(R.string.settings_section_sleep_tracking_sync))
 
@@ -274,9 +423,8 @@ fun SleepSettingsScreen(
             }
 
             // ==========================================
-            // 3. Notifications
+            // 4. Notifications
             // ==========================================
-            val notifGroupCount = if (state.bedtimeReminderEnabled) 3 else 2
             SettingsSectionHeader(title = stringResource(R.string.settings_section_notifications))
 
             SettingsSwitchListItem(
@@ -285,17 +433,21 @@ fun SleepSettingsScreen(
                 iconRes = R.drawable.ic_notifications,
                 checked = state.sleepSummaryNotificationEnabled,
                 index = 0,
-                count = notifGroupCount,
+                count = 2,
                 onCheckedChange = onToggleSleepSummaryNotification
             )
 
             SettingsSwitchListItem(
                 title = stringResource(R.string.settings_bedtime_reminder),
-                subtitle = stringResource(R.string.settings_bedtime_reminder_desc),
+                subtitle = if (state.bedtimeReminderEnabled) {
+                    "Daily reminder at $bedtimeLabel"
+                } else {
+                    stringResource(R.string.settings_bedtime_reminder_desc)
+                },
                 iconRes = R.drawable.ic_alarm_sound,
                 checked = state.bedtimeReminderEnabled,
                 index = 1,
-                count = notifGroupCount,
+                count = 2,
                 onCheckedChange = { target ->
                     if (target && !KimonNotificationChannels.hasNotificationPermission(context) &&
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -307,43 +459,43 @@ fun SleepSettingsScreen(
                 }
             )
 
-            if (state.bedtimeReminderEnabled) {
-                SettingsNavListItem(
-                    title = stringResource(R.string.settings_bedtime_time),
-                    subtitle = bedtimeLabel,
-                    iconRes = R.drawable.ic_bed,
-                    index = 2,
-                    count = notifGroupCount,
-                    onClick = { showBedtimePicker = true }
-                )
-            }
-
             Spacer(Modifier.height(28.dp))
         }
     }
 
-    if (showBedtimePicker) {
+    if (activeTimePicker != null) {
+        val isBed = activeTimePicker == "bedtime"
         val timePickerState = rememberTimePickerState(
-            initialHour = state.bedtimeHour.coerceIn(0, 23),
-            initialMinute = state.bedtimeMinute.coerceIn(0, 59),
+            initialHour = (if (isBed) state.bedtimeHour else state.wakeHour).coerceIn(0, 23),
+            initialMinute = (if (isBed) state.bedtimeMinute else state.wakeMinute).coerceIn(0, 59),
             is24Hour = is24Hour
         )
         AlertDialog(
-            onDismissRequest = { showBedtimePicker = false },
-            title = { Text(stringResource(R.string.settings_bedtime_reminder)) },
+            onDismissRequest = { activeTimePicker = null },
+            title = {
+                Text(
+                    stringResource(
+                        if (isBed) R.string.settings_sleep_window_bedtime else R.string.settings_sleep_window_wake
+                    )
+                )
+            },
             text = { TimePicker(state = timePickerState) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onSetBedtimeReminderTime(timePickerState.hour, timePickerState.minute)
-                        showBedtimePicker = false
+                        if (isBed) {
+                            onSetTargetBedtime(timePickerState.hour, timePickerState.minute)
+                        } else {
+                            onSetTargetWakeTime(timePickerState.hour, timePickerState.minute)
+                        }
+                        activeTimePicker = null
                     }
                 ) {
                     Text(stringResource(R.string.action_save))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showBedtimePicker = false }) {
+                TextButton(onClick = { activeTimePicker = null }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }

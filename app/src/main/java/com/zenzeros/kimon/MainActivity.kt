@@ -79,6 +79,15 @@ class MainActivity : ComponentActivity() {
                     StepCounterService.start(kimonApp)
                 }
             } catch (_: Exception) {}
+
+            // Re-verify Google Sleep API registration (throttled) and reconcile missed nights / HC sync
+            try {
+                kimonApp.sleepMonitorManager.ensureRegisteredIfEnabled(kimonApp.userSettingsRepository)
+            } catch (_: Exception) {}
+
+            try {
+                kimonApp.sleepRepository.reconcileRecentSleep()
+            } catch (_: Exception) {}
         }
     }
 

@@ -33,13 +33,18 @@ class KimonBootReceiver : BroadcastReceiver() {
                 KimonNotificationChannels.registerAll(appContext)
                 val settings = appContext.userSettingsRepository
 
-                // 1. Re-register Google Sleep API on boot/update
-                if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                // 1. Re-register Google Sleep API on boot/update/timezone change
+                if (action == Intent.ACTION_BOOT_COMPLETED ||
+                    action == Intent.ACTION_MY_PACKAGE_REPLACED ||
+                    action == Intent.ACTION_TIMEZONE_CHANGED
+                ) {
                     if (settings.sleepMonitoringEnabled.first() && appContext.sleepMonitorManager.hasPermission()) {
                         Log.i(TAG, "Re-registering Google Sleep API after $action")
-                        appContext.sleepMonitorManager.startSleepMonitoring()
+                        appContext.sleepMonitorManager.ensureRegisteredIfEnabled(settings, force = true)
                     }
+                }
 
+                if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
                     // On Android 15+ (API 35+), starting a `health` FGS from BOOT_COMPLETED is
                     // prohibited; MainActivity.onStart() starts StepCounterService in foreground.
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM &&

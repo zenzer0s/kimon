@@ -4,18 +4,19 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.google.android.gms.location.SleepClassifyEvent
 import com.google.android.gms.location.SleepSegmentEvent
 import com.zenzeros.kimon.KimonApplication
+import com.zenzeros.kimon.data.local.entity.SleepClassifyEntity
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 class SleepReceiver : BroadcastReceiver() {
 
     companion object {
         const val TAG = "SleepReceiver"
+        private const val LOOKAROUND_MS = 60L * 60L * 1000L
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
@@ -25,66 +26,114 @@ class SleepReceiver : BroadcastReceiver() {
 
         appContext.applicationScope.launch {
             try {
-                Log.i(TAG, "[SleepReceiver] Received broadcast intent action: ${intent.action}")
+                // 1. Buffer SleepClassifyEvent samples locally (fast SQLite write, zero notifications)
+                if (SleepClassifyEvent.hasEvents(intent)) {
+                    val classifyEvents = SleepClassifyEvent.extractEvents(intent)
+                    if (classifyEvents.isNotEmpty()) {
+                        val entities = classifyEvents.map { ev ->
+                            SleepClassifyEntity(
+                                timestampEpochMs = ev.timestampMillis,
+                                confidence = ev.confidence,
+                                motion = ev.motion,
+                                light = ev.light
+                            )
+                        }
+                        appContext.sleepRepository.recordClassifySamples(entities)
+                        Log.d(
+                            TAG,
+                            "[SleepClassify] Buffered ${entities.size} sample(s), latest conf=${entities.last().confidence}%"
+                        )
+                    }
+                }
 
-                // 1. Handle Google Play Services Sleep Segment Events (Morning wake-up summary)
+                // 2. Handle Google Play Services Sleep Segment Events (morning summary)
                 if (SleepSegmentEvent.hasEvents(intent)) {
                     val segmentEvents = SleepSegmentEvent.extractEvents(intent)
-                    Log.i(TAG, "[SleepReceiver] Extracted ${segmentEvents.size} SleepSegmentEvents from Google Play Services")
+                    Log.i(TAG, "[SleepReceiver] Extracted ${segmentEvents.size} SleepSegmentEvent(s)")
+
+                    val settings = appContext.userSettingsRepository
+                    val schedule = SleepFusionEngine.SleepScheduleWindow(
+                        bedtimeHour = settings.targetBedtimeHour.first(),
+                        bedtimeMinute = settings.targetBedtimeMinute.first(),
+                        wakeHour = settings.targetWakeHour.first(),
+                        wakeMinute = settings.targetWakeMinute.first(),
+                        goalMinutes = settings.sleepGoalMinutes.first()
+                    )
+                    val usageEnabled = settings.sleepUsageFallbackEnabled.first() &&
+                        UsageStatsSleepDetector.hasUsageAccessPermission(appContext)
 
                     for (event in segmentEvents) {
                         val startTime = event.startTimeMillis
                         val endTime = event.endTimeMillis
                         val status = event.status
-                        val durationMinutes = ((endTime - startTime) / (1000 * 60)).coerceAtLeast(1)
+                        val rawDurationMinutes = ((endTime - startTime) / 60_000L).coerceAtLeast(0L)
 
                         Log.i(
                             TAG,
-                            "[SleepSegment] Start: $startTime, End: $endTime (${durationMinutes}m), Status: $status"
+                            "[SleepSegment] Start: $startTime, End: $endTime (${rawDurationMinutes}m), Status: $status"
                         )
 
-                        // Discard if sleep segment is invalid, unconfirmed, or unrealistic duration (30 mins to 16 hours)
-                        if (status != SleepSegmentEvent.STATUS_SUCCESSFUL && status != SleepSegmentEvent.STATUS_MISSING_DATA) {
+                        if (status != SleepSegmentEvent.STATUS_SUCCESSFUL &&
+                            status != SleepSegmentEvent.STATUS_MISSING_DATA
+                        ) {
                             Log.w(TAG, "[SleepSegment] Skipping unconfirmed sleep segment status: $status")
                             continue
                         }
-                        if (durationMinutes < 30 || durationMinutes > 960) {
-                            Log.w(TAG, "[SleepSegment] Skipping unrealistic sleep segment duration: ${durationMinutes}m (status: $status)")
+                        if (rawDurationMinutes < 30 || rawDurationMinutes > 960) {
+                            Log.w(TAG, "[SleepSegment] Skipping unrealistic duration: ${rawDurationMinutes}m")
                             continue
                         }
-                        if (startTime >= endTime || endTime > System.currentTimeMillis() + 60000) {
-                            Log.w(TAG, "[SleepSegment] Skipping invalid timestamps start: $startTime, end: $endTime")
+                        if (startTime >= endTime || endTime > System.currentTimeMillis() + 60_000L) {
+                            Log.w(TAG, "[SleepSegment] Skipping invalid timestamps start=$startTime end=$endTime")
                             continue
                         }
 
-                        // Calculate sleep score based on duration and status
-                        val baseScore = when {
-                            durationMinutes in 420..540 -> 95 // 7 - 9 hours optimal
-                            durationMinutes in 360..600 -> 88 // 6 - 10 hours
-                            durationMinutes in 300..660 -> 78
-                            durationMinutes in 240..720 -> 68
-                            else -> 55
+                        val screenEvents = if (usageEnabled) {
+                            UsageStatsSleepDetector.queryScreenEvents(
+                                context = appContext,
+                                startMs = startTime - LOOKAROUND_MS,
+                                endMs = endTime + LOOKAROUND_MS
+                            )
+                        } else {
+                            emptyList()
                         }
-                        val statusPenalty = if (status == SleepSegmentEvent.STATUS_MISSING_DATA) 10 else 0
-                        val finalScore = (baseScore - statusPenalty).coerceIn(35, 100)
 
-                        val dateString = Instant.ofEpochMilli(endTime)
-                            .atZone(ZoneId.systemDefault())
-                            .toLocalDate()
-                            .format(DateTimeFormatter.ISO_LOCAL_DATE)
-                        val session = SleepSessionEntity(
-                            startTimeEpochMs = startTime,
-                            endTimeEpochMs = endTime,
-                            durationMinutes = durationMinutes,
-                            qualityScore = finalScore,
+                        val classifySamples = appContext.sleepRepository
+                            .getClassifySamplesInRange(startTime - LOOKAROUND_MS, endTime + LOOKAROUND_MS)
+                            .map {
+                                SleepFusionEngine.ClassifySample(
+                                    timestampMs = it.timestampEpochMs,
+                                    confidence = it.confidence,
+                                    motion = it.motion,
+                                    light = it.light
+                                )
+                            }
+
+                        val candidate = SleepFusionEngine.refineSegmentWithSignals(
+                            rawStartMs = startTime,
+                            rawEndMs = endTime,
                             status = status,
-                            source = "GOOGLE_SLEEP_API",
-                            dateString = dateString,
-                            notes = if (status == SleepSegmentEvent.STATUS_MISSING_DATA) "Google Sleep API • Missing Data" else "Google Sleep API"
+                            screenEvents = screenEvents,
+                            classifySamples = classifySamples,
+                            schedule = schedule
+                        ) ?: continue
+
+                        val session = SleepSessionEntity(
+                            startTimeEpochMs = candidate.startTimeEpochMs,
+                            endTimeEpochMs = candidate.endTimeEpochMs,
+                            durationMinutes = candidate.durationMinutes,
+                            qualityScore = candidate.qualityScore,
+                            status = candidate.status,
+                            source = candidate.source,
+                            dateString = candidate.dateString,
+                            notes = candidate.notes
                         )
 
                         val id = appContext.sleepRepository.recordSession(session, sendNotification = true)
-                        Log.i(TAG, "[SleepReceiver] Successfully saved SleepSession (ID=$id, Duration=${durationMinutes}m, Quality=$finalScore%)")
+                        Log.i(
+                            TAG,
+                            "[SleepReceiver] Saved SleepSession (ID=$id, Source=${session.source}, Duration=${session.durationMinutes}m, Quality=${session.qualityScore}%)"
+                        )
                     }
                 }
             } catch (e: Exception) {
