@@ -8,6 +8,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-09
+
 ### Added
 - **Android 16 & Android 17 Live Updates** (`POST_PROMOTED_NOTIFICATIONS` + `Notification.ProgressStyle`):
   - Active Focus and Break timers now surface as promoted **Live Update** status-bar countdown chips, top-of-shade cards, and Lock Screen / Always-On Display widgets with a native ticking countdown chronometer.
