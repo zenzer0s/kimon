@@ -164,6 +164,11 @@
     <string name="settings_vibration_enabled_desc">Vibrate when a timer completes</string>
     <string name="settings_headphone_mode">Headphone mode</string>
     <string name="settings_headphone_mode_desc">Plays through headphones when connected, otherwise rings on device speaker.</string>
+    <string name="settings_section_live_updates">Live Updates</string>
+    <string name="settings_live_updates_title">Live Focus Timer</string>
+    <string name="settings_live_updates_desc">Show live countdown chip in status bar, lock screen &amp; AOD</string>
+    <string name="notif_focus_running_desc">Session in progress</string>
+    <string name="notif_focus_ends_at">Ends at %1$s · %2$d min</string>
     <string name="settings_section_appearance">Appearance &amp; Theme</string>
     <string name="settings_theme_mode">Theme</string>
     <string name="theme_system">System</string>

@@ -20,20 +20,34 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.data.repository.UserSettingsRepository
+import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.settings.SettingsUiState
 import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
@@ -53,6 +67,24 @@ fun AlarmSettingsScreen(
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    val supportsLiveUpdates = remember { KimonNotificationChannels.isLiveUpdatesSupported() }
+    var canPostLiveUpdates by remember {
+        mutableStateOf(KimonNotificationChannels.canPostPromotedNotifications(context))
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, supportsLiveUpdates) {
+        if (!supportsLiveUpdates) {
+            onDispose {}
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    canPostLiveUpdates = KimonNotificationChannels.canPostPromotedNotifications(context)
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+    }
 
     val ringtonePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -187,6 +219,43 @@ fun AlarmSettingsScreen(
                 count = 1,
                 onCheckedChange = onToggleMediaVolume
             )
+
+            if (supportsLiveUpdates) {
+                SettingsSectionHeader(title = stringResource(R.string.settings_section_live_updates))
+
+                SettingsNavListItem(
+                    title = stringResource(R.string.settings_live_updates_title),
+                    subtitle = stringResource(R.string.settings_live_updates_desc),
+                    iconRes = R.drawable.ic_notifications,
+                    index = 0,
+                    count = 1,
+                    onClick = { KimonNotificationChannels.openPromotedNotificationSettings(context) },
+                    trailingContent = {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (canPostLiveUpdates) {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.errorContainer
+                            }
+                        ) {
+                            Text(
+                                text = if (canPostLiveUpdates) "Active" else "Turn on",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 11.5.sp
+                                ),
+                                color = if (canPostLiveUpdates) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onErrorContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                )
+            }
 
             Spacer(Modifier.height(28.dp))
         }

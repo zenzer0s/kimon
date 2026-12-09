@@ -8,9 +8,13 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import android.text.format.DateFormat
+import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -19,6 +23,9 @@ import com.zenzeros.kimon.R
 import com.zenzeros.kimon.data.local.entity.FocusSessionEntity
 import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
 import com.zenzeros.kimon.service.pomodoro.TimerNotificationAction
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -157,18 +164,49 @@ class PomodoroTimerService : Service() {
     }
 
     /**
-     * The notification renders its own live countdown via [NotificationCompat.Builder.setUsesChronometer],
-     * so no per-second notify() loop is needed. We pair coroutine suspension with a Doze-safe
-     * [AlarmManager.setAndAllowWhileIdle] wakeup so completion still fires reliably if the screen
-     * sleeps or the Activity is destroyed.
+     * The notification renders its own live countdown via native chronometer, so no per-second
+     * notify() loop is needed. On Android 16+ (Live Updates with ProgressStyle), we also nudge
+     * the progress bar every 30s while running so the visual bar glides smoothly across the session.
+     * Paired with a Doze-safe [AlarmManager.setAndAllowWhileIdle] wakeup for reliable completion.
      */
     private fun scheduleCompletion() {
         countdownJob?.cancel()
         countdownJob = serviceScope.launch {
-            val remainingMs = (targetEndTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
-            delay(remainingMs)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                var lastProgressPct = computeProgressPercent(_timerState.value)
+                while (true) {
+                    val remainingMs = (targetEndTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                    if (remainingMs <= 0L) break
+                    delay(minOf(remainingMs, LIVE_PROGRESS_TICK_MS))
+                    val state = _timerState.value
+                    if (!state.isRunning) return@launch
+                    val nowRemainingMs = (targetEndTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                    if (nowRemainingMs <= 0L) break
+                    val updatedRemainingSec = ((nowRemainingMs + 999L) / 1000L).toInt()
+                    val updatedState = state.copy(remainingSeconds = updatedRemainingSec)
+                    val pct = computeProgressPercent(updatedState)
+                    if (pct != lastProgressPct && isInForeground &&
+                        KimonNotificationChannels.hasNotificationPermission(this@PomodoroTimerService)
+                    ) {
+                        lastProgressPct = pct
+                        notificationManager.notify(
+                            NOTIFICATION_ID,
+                            buildOngoingNotification(updatedState, logBuild = false)
+                        )
+                    }
+                }
+            } else {
+                val remainingMs = (targetEndTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                delay(remainingMs)
+            }
             completeInBackgroundIfNeeded()
         }
+    }
+
+    private fun computeProgressPercent(state: TimerServiceState): Int {
+        val total = state.totalSeconds.coerceAtLeast(1)
+        val elapsed = (total - state.remainingSeconds).coerceIn(0, total)
+        return ((elapsed * 100L) / total).toInt().coerceIn(0, 100)
     }
 
     private fun handleWakeupCompletion() {
@@ -334,13 +372,126 @@ class PomodoroTimerService : Service() {
         )
     }
 
-    private fun buildOngoingNotification(state: TimerServiceState): Notification {
+    private fun buildOngoingNotification(
+        state: TimerServiceState,
+        logBuild: Boolean = true
+    ): Notification {
         val contentIntent = KimonNotificationChannels.createDeepLinkPendingIntent(
             context = this,
             destination = KimonNotificationChannels.DEST_FOCUS,
             requestCode = NOTIFICATION_ID
         )
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            return buildLiveUpdateNotification(state, contentIntent, logBuild)
+        }
+
+        return buildCompatOngoingNotification(state, contentIntent)
+    }
+
+    /**
+     * Unified Android 16 & 17 Live Update using a minimalist Material 3 [Notification.ProgressStyle].
+     *
+     * Header shows `<Mode> · <live countdown>` (zero duplicate timer), subtitle shows
+     * `Ends at <time> · <N> min` (or `Paused · <mm:ss> left`), and the progress bar glides smoothly
+     * across the session with native semantic styling on Android 17+.
+     */
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private fun buildLiveUpdateNotification(
+        state: TimerServiceState,
+        contentIntent: PendingIntent,
+        logBuild: Boolean
+    ): Notification {
+        val progressPct = computeProgressPercent(state)
+        val totalMinutes = (state.totalSeconds / 60).coerceAtLeast(1)
+        val isBreak = state.modeName == "SHORT_BREAK" || state.modeName == "LONG_BREAK"
+
+        val segment = Notification.ProgressStyle.Segment(100).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+                val semantic = when {
+                    !state.isRunning -> Notification.SEMANTIC_STYLE_CAUTION
+                    isBreak -> Notification.SEMANTIC_STYLE_SAFE
+                    else -> Notification.SEMANTIC_STYLE_INFO
+                }
+                setSemanticStyle(semantic)
+            }
+        }
+
+        val progressStyle = Notification.ProgressStyle()
+            .addProgressSegment(segment)
+            .setProgress(progressPct)
+            .setStyledByProgress(true)
+
+        val builder = Notification.Builder(this, CHANNEL_ID)
+            .setContentTitle(state.modeLabel)
+            .setSmallIcon(R.drawable.ic_focus)
+            .setContentIntent(contentIntent)
+            .setOngoing(state.isRunning)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .setStyle(progressStyle)
+            .setRequestPromotedOngoing(state.isRunning)
+
+        if (state.isRunning) {
+            val endTimeText = formatLocalTime(targetEndTimeMs)
+            builder.setContentText(getString(R.string.notif_focus_ends_at, endTimeText, totalMinutes))
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+                .setWhen(targetEndTimeMs)
+                .setShowWhen(true)
+                .addAction(
+                    Notification.Action.Builder(
+                        Icon.createWithResource(this, R.drawable.ic_pause),
+                        getString(R.string.timer_pause),
+                        actionPendingIntent(ACTION_NOTIFICATION_PAUSE, KimonNotificationChannels.REQ_FOCUS_PAUSE)
+                    ).build()
+                )
+        } else {
+            val minutes = state.remainingSeconds / 60
+            val seconds = state.remainingSeconds % 60
+            val timeString = String.format(Locale.US, "%02d:%02d", minutes, seconds)
+            builder.setContentText(getString(R.string.notif_focus_paused, state.modeLabel, timeString))
+                .setUsesChronometer(false)
+                .setShowWhen(false)
+                .addAction(
+                    Notification.Action.Builder(
+                        Icon.createWithResource(this, R.drawable.ic_start),
+                        getString(R.string.timer_resume),
+                        actionPendingIntent(ACTION_NOTIFICATION_RESUME, KimonNotificationChannels.REQ_FOCUS_RESUME)
+                    ).build()
+                )
+        }
+
+        builder.addAction(
+            Notification.Action.Builder(
+                Icon.createWithResource(this, R.drawable.ic_stop),
+                getString(R.string.timer_stop),
+                actionPendingIntent(ACTION_NOTIFICATION_STOP, KimonNotificationChannels.REQ_FOCUS_STOP)
+            ).build()
+        )
+
+        return builder.build().also { notif ->
+            if (logBuild) {
+                Log.i(
+                    TAG,
+                    "Live Update built (api=${Build.VERSION.SDK_INT}, running=${state.isRunning}, progress=$progressPct%, promotable=${notif.hasPromotableCharacteristics()}, allowed=${notificationManager.canPostPromotedNotifications()})"
+                )
+            }
+        }
+    }
+
+    private fun formatLocalTime(epochMs: Long): String {
+        val pattern = if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm a"
+        return Instant.ofEpochMilli(epochMs)
+            .atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern(pattern, Locale.getDefault()))
+    }
+
+    private fun buildCompatOngoingNotification(
+        state: TimerServiceState,
+        contentIntent: PendingIntent
+    ): Notification {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.notification_timer_title))
             .setSmallIcon(R.drawable.ic_focus)
@@ -398,6 +549,8 @@ class PomodoroTimerService : Service() {
     }
 
     companion object {
+        private const val TAG = "PomodoroTimerService"
+        private const val LIVE_PROGRESS_TICK_MS = 30_000L
         const val CHANNEL_ID = KimonNotificationChannels.CHANNEL_FOCUS_TIMER
         const val NOTIFICATION_ID = KimonNotificationChannels.NOTIF_FOCUS_ONGOING
         const val COMPLETION_NOTIFICATION_ID = KimonNotificationChannels.NOTIF_FOCUS_COMPLETE

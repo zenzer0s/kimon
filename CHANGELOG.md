@@ -8,6 +8,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+- **Android 16 & Android 17 Live Updates** (`POST_PROMOTED_NOTIFICATIONS` + `Notification.ProgressStyle`):
+  - Active Focus and Break timers now surface as promoted **Live Update** status-bar countdown chips, top-of-shade cards, and Lock Screen / Always-On Display widgets with a native ticking countdown chronometer.
+  - Clean minimalist Material 3 `ProgressStyle` progress track with Android 17 semantic coloring (`Info` for Focus, `Safe` for Breaks, `Caution` when paused), finish-time subtitle (`Ends at <time> · <N> min`), and `Pause` / `Resume` / `Stop` actions.
+  - Added a **Live Updates → Live Focus Timer** status row in **Settings → Sounds & Alerts** (API 36+) with a live `Active` / `Turn on` pill linking directly to Android's Promoted Notifications settings.
+
 ## [1.2.1] - 2026-12-09
 
 ### Added
