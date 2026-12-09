@@ -55,7 +55,7 @@ jobs:
           KIMON_KEYSTORE_PASSWORD: ${{ secrets.KIMON_KEYSTORE_PASSWORD }}
           KIMON_KEY_ALIAS: ${{ secrets.KIMON_KEY_ALIAS }}
           KIMON_KEY_PASSWORD: ${{ secrets.KIMON_KEY_PASSWORD }}
-        run: ./gradlew testReleaseUnitTest assembleRelease
+        run: ./gradlew testDebugUnitTest assembleRelease
 
       - name: Remove decoded keystore
         if: always()
