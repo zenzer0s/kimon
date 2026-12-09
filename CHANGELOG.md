@@ -8,6 +8,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-09
+
 ### Added
 - **Multi-Signal Sleep Fusion Engine** (`SleepFusionEngine`):
   - Confidence-based source hierarchy (`Manual` > `Health Connect` > `Google Sleep · Fused` > `Google Sleep` > `Sleep Sensors` > `Screen Activity`) that automatically upgrades overlapping sessions when higher-accuracy data arrives without overwriting manual entries.
