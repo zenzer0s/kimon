@@ -8,6 +8,28 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+- **24 Redesigned Home-Screen Widgets & Style Picker**:
+  - 6 fixed-size (`4×2` & `2×2`) native Canvas widgets for **Daily Steps**, **Last Night's Sleep**, and **Focus Heatmap** across 4 selectable styles (**Pixel Expressive**, **Editorial**, **Health Modular**, **Nothing Geometric**) in **Settings → Appearance**.
+  - True variable-axis **Google Sans Flex** (`wght`, `ROND`, `opsz`, `ss02`) rendering on live widgets plus crisp Google Sans Flex WebP previews in Android's Widget Picker.
+- **Zen Stone K Brand Icon System**:
+  - New `108dp` vector Android Adaptive app icon (`ic_launcher_background`, `ic_launcher_foreground`, `ic_launcher_monochrome`) with Material You themed icon support and `512×512` store icon.
+  - Dedicated Light & Dark Android 12–17 Splash Screen emblems (`ic_splash_kimon`) and a `24dp` monochrome status-bar / lock-screen / AOD glyph (`ic_stat_kimon`) for Focus Live Updates and App Updates.
+- **0 MB Idle RAM Step Sync**:
+  - Hardware pedometer now syncs automatically every 30 minutes via non-waking `AlarmManager` (`StepSyncScheduler`) with foreground-only live listening, dropping idle background RAM to **0 MB**.
+  - Persistent `StepCounterService` is now opt-in via the **Live step notification** toggle in **Settings → Steps**.
+
+### Fixed
+- **Focus Live Updates (`PomodoroTimerService`, `KimonNotificationChannels`)**:
+  - Migrated Focus timer notifications to a silent `IMPORTANCE_DEFAULT` channel (`kimon_focus_timer_v2`) so active and paused sessions stay promoted at the top instead of dropping into Android's Silent section.
+  - Kept paused timers promoted (`PROMOTED_ONGOING`) with `shortCriticalText` time chips in the status bar and removed duplicate `"Focus"` text from paused subtitles.
+  - Added swipe-dismiss lifecycle handling (`deleteIntent`): swiping while Focus is actively running re-anchors the live notification cleanly, while swiping a paused timer discards it.
+  - Added `VISIBILITY_PUBLIC` and `LOCAL_ONLY` flags and reduced progress-tick churn to 60s.
+
+### Changed
+- Upgraded `compileSdk` to **37.2**, Gradle wrapper to `9.9.3`, Kotlin to `2.5.0`, KSP to `2.3.15`, Compose BOM to `2026.12.00`, and Material 3 to `1.6.0-alpha02`.
+- Refreshed README and Play Store banners with clean studio artwork.
+
 ## [1.2.3] - 2026-12-13
 
 ### Fixed
