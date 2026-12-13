@@ -8,6 +8,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.2.4] - 2026-12-13
+
 ### Added
 - **24 Redesigned Home-Screen Widgets & Style Picker**:
   - 6 fixed-size (`4×2` & `2×2`) native Canvas widgets for **Daily Steps**, **Last Night's Sleep**, and **Focus Heatmap** across 4 selectable styles (**Pixel Expressive**, **Editorial**, **Health Modular**, **Nothing Geometric**) in **Settings → Appearance**.
