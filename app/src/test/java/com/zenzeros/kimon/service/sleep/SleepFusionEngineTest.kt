@@ -242,4 +242,225 @@ class SleepFusionEngineTest {
         assertTrue("Poor ($poorScore) should be <= 60", poorScore <= 60)
         assertTrue("Optimal should significantly exceed poor", optimalScore - poorScore >= 30)
     }
+
+    @Test
+    fun refineSegmentWithSignals_ignoresPassiveNotificationScreenFlashAtBedtime() {
+        val wakeDate = LocalDate.of(2026, 12, 13)
+        // User locked phone at 00:19:42; passive 10-second notification woke screen at 01:29:15 (no unlock).
+        // Google estimated 01:01 -> 05:45. Bedtime must NOT snap forward to 01:29:25.
+        val screenEvents = listOf(
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 0, 18, 43), SleepFusionEngine.ScreenEventType.ACTIVITY_ACTIVE),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 0, 19, 42), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Passive 10s notification flash while already asleep
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 1, 29, 15), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 1, 29, 25), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Another passive 10s notification flash at 03:19
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 3, 19, 21), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 3, 19, 31), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Real wake at 05:45:05
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 5, 45, 5), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 5, 45, 12), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 5, 48, 53), SleepFusionEngine.ScreenEventType.SCREEN_OFF)
+        )
+
+        val candidate = SleepFusionEngine.refineSegmentWithSignals(
+            rawStartMs = ms(wakeDate, 1, 1, 0),
+            rawEndMs = ms(wakeDate, 5, 45, 0),
+            status = 0,
+            screenEvents = screenEvents,
+            classifySamples = emptyList(),
+            schedule = defaultSchedule,
+            zone = zone
+        )
+
+        assertNotNull(candidate)
+        assertEquals(ms(wakeDate, 1, 1, 0), candidate!!.startTimeEpochMs)
+        assertEquals(ms(wakeDate, 5, 45, 5), candidate.endTimeEpochMs)
+        assertEquals(0, candidate.interruptionCount)
+    }
+
+    @Test
+    fun extendSessionWithSignals_recoversTruncatedMorningSleepAfterRestlessSpell() {
+        // Reproduces 2026-12-12: GMS cut off at 07:36 during a 12m restless spell in a dark room,
+        // while user stayed asleep (conf 82-97%, light=1) until unlocking phone at 10:08:30.
+        val wakeDate = LocalDate.of(2026, 12, 12)
+        val screenEvents = listOf(
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 0, 28, 0), SleepFusionEngine.ScreenEventType.ACTIVITY_ACTIVE),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 0, 28, 37), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Brief 15s Gmail check at 05:10
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 5, 10, 34), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 5, 10, 49), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Actual morning wake at 10:08:30
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 8, 30), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 8, 32), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 34, 0), SleepFusionEngine.ScreenEventType.SCREEN_OFF)
+        )
+
+        val samples = mutableListOf<SleepFusionEngine.ClassifySample>()
+        // 00:45 -> 07:27 deep sleep
+        var t = ms(wakeDate, 0, 45, 0)
+        while (t <= ms(wakeDate, 7, 27, 0)) {
+            samples.add(SleepFusionEngine.ClassifySample(t, confidence = 90, motion = 2, light = 1))
+            t += 6L * 60_000L
+        }
+        // 07:33 -> 07:51 restless dip in dark room (phone never unlocked)
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 7, 33, 0), confidence = 47, motion = 6, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 7, 39, 0), confidence = 35, motion = 6, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 7, 45, 0), confidence = 66, motion = 1, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 7, 51, 0), confidence = 64, motion = 4, light = 1))
+        // 07:57 -> 10:08 continued dark sleep
+        t = ms(wakeDate, 7, 57, 0)
+        while (t <= ms(wakeDate, 10, 8, 0)) {
+            samples.add(SleepFusionEngine.ClassifySample(t, confidence = 90, motion = 2, light = 1))
+            t += 6L * 60_000L
+        }
+        // 10:15 lights on, awake
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 10, 15, 0), confidence = 12, motion = 6, light = 6))
+
+        val extended = SleepFusionEngine.extendSessionWithSignals(
+            existingStartMs = ms(wakeDate, 0, 28, 37),
+            existingEndMs = ms(wakeDate, 7, 36, 31),
+            existingDurationMinutes = 427L,
+            existingStatus = 0,
+            existingSource = SleepFusionEngine.SOURCE_GOOGLE_FUSED,
+            screenEvents = screenEvents,
+            classifySamples = samples,
+            schedule = defaultSchedule,
+            nowMs = ms(wakeDate, 10, 20, 0),
+            zone = zone
+        )
+
+        assertNotNull(extended)
+        assertEquals(ms(wakeDate, 0, 28, 37), extended!!.startTimeEpochMs)
+        assertEquals(ms(wakeDate, 10, 8, 30), extended.endTimeEpochMs)
+        assertTrue("Expected ~560-575m asleep, got ${extended.durationMinutes}", extended.durationMinutes in 555L..578L)
+        assertEquals(1, extended.interruptionCount)
+    }
+
+    @Test
+    fun extendSessionWithSignals_healsPassiveBedtimeAndMergesSplitMorningSleep() {
+        // Reproduces 2026-12-13: bedtime falsely snapped to 01:29:25 (passive flash),
+        // GMS stopped at 05:45, user had brief checks in dark room, then slept 07:20 -> 09:59
+        // (with lockscreen-only alarm snoozes filtered out) and 10:11 -> 10:35 before waking at 10:36:37.
+        val wakeDate = LocalDate.of(2026, 12, 13)
+        val screenEvents = listOf(
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 0, 19, 42), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 1, 29, 15), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 1, 29, 25), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Brief morning checks 05:45 - 06:56 (~9m total unlocked)
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 5, 45, 5), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 5, 45, 12), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 5, 48, 53), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 6, 13, 20), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 6, 13, 26), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 6, 13, 57), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 6, 52, 20), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 6, 52, 23), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 6, 56, 51), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Lockscreen-only alarm snoozes (no USER_UNLOCK / ACTIVITY_ACTIVE)
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 8, 0, 1), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 8, 0, 22), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 8, 30, 1), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 8, 30, 29), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Brief check at 09:58
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 9, 58, 47), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 1, 32), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 2, 0), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Final morning wake at 10:36:37
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 36, 37), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 36, 37), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 50, 0), SleepFusionEngine.ScreenEventType.SCREEN_OFF)
+        )
+
+        val samples = mutableListOf<SleepFusionEngine.ClassifySample>()
+        // 01:01 -> 05:39 deep sleep (precedes 01:29:25!)
+        var t = ms(wakeDate, 1, 1, 28)
+        while (t <= ms(wakeDate, 5, 39, 33)) {
+            samples.add(SleepFusionEngine.ClassifySample(t, confidence = 92, motion = 1, light = 1))
+            t += 6L * 60_000L
+        }
+        // 05:45 -> 07:14 fragmented wake/light doze in dark room
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 5, 45, 16), confidence = 62, motion = 5, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 5, 57, 13), confidence = 61, motion = 4, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 6, 15, 10), confidence = 43, motion = 6, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 6, 56, 28), confidence = 19, motion = 6, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 7, 14, 24), confidence = 53, motion = 4, light = 1))
+        // 07:20 -> 09:59 second sleep block
+        t = ms(wakeDate, 7, 20, 23)
+        while (t <= ms(wakeDate, 9, 59, 26)) {
+            samples.add(SleepFusionEngine.ClassifySample(t, confidence = 86, motion = 3, light = 1))
+            t += 6L * 60_000L
+        }
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 10, 5, 25), confidence = 42, motion = 6, light = 1))
+        // 10:11 -> 10:35 trailing sleep block
+        t = ms(wakeDate, 10, 11, 23)
+        while (t <= ms(wakeDate, 10, 35, 19)) {
+            samples.add(SleepFusionEngine.ClassifySample(t, confidence = 85, motion = 2, light = 1))
+            t += 6L * 60_000L
+        }
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 10, 40, 18), confidence = 21, motion = 6, light = 1))
+
+        val extended = SleepFusionEngine.extendSessionWithSignals(
+            existingStartMs = ms(wakeDate, 1, 29, 25),
+            existingEndMs = ms(wakeDate, 5, 45, 5),
+            existingDurationMinutes = 255L,
+            existingStatus = 0,
+            existingSource = SleepFusionEngine.SOURCE_GOOGLE_FUSED,
+            screenEvents = screenEvents,
+            classifySamples = samples,
+            schedule = defaultSchedule,
+            nowMs = ms(wakeDate, 11, 30, 0),
+            zone = zone
+        )
+
+        assertNotNull(extended)
+        assertEquals(ms(wakeDate, 1, 1, 28), extended!!.startTimeEpochMs)
+        assertEquals(ms(wakeDate, 10, 36, 37), extended.endTimeEpochMs)
+        assertTrue("Expected ~500-545m asleep after deducting awake periods, got ${extended.durationMinutes}", extended.durationMinutes in 490L..545L)
+        assertTrue("Expected real wakes counted (excluding alarm snoozes), got ${extended.interruptionCount}", extended.interruptionCount == 4)
+    }
+
+    @Test
+    fun extendSessionWithSignals_doesNotExtendIntoDaytimeBrightRoomOrModifyManual() {
+        val wakeDate = LocalDate.of(2026, 12, 12)
+        // User woke at 07:30 into bright room (light=5), then phone sat in dark bag 08:30 -> 10:30
+        val samples = mutableListOf<SleepFusionEngine.ClassifySample>()
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 7, 40, 0), confidence = 10, motion = 6, light = 5))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 8, 0, 0), confidence = 15, motion = 5, light = 5))
+        var t = ms(wakeDate, 8, 30, 0)
+        while (t <= ms(wakeDate, 10, 30, 0)) {
+            samples.add(SleepFusionEngine.ClassifySample(t, confidence = 90, motion = 1, light = 1))
+            t += 6L * 60_000L
+        }
+
+        val daytimeAttempt = SleepFusionEngine.extendSessionWithSignals(
+            existingStartMs = ms(wakeDate, 0, 30, 0),
+            existingEndMs = ms(wakeDate, 7, 30, 0),
+            existingDurationMinutes = 420L,
+            existingStatus = 0,
+            existingSource = SleepFusionEngine.SOURCE_GOOGLE_FUSED,
+            screenEvents = emptyList(),
+            classifySamples = samples,
+            schedule = defaultSchedule,
+            nowMs = ms(wakeDate, 11, 0, 0),
+            zone = zone
+        )
+        assertNull(daytimeAttempt)
+
+        // Never touches MANUAL sessions even with dark post-sleep samples
+        val darkOnlySamples = samples.filter { it.light == 1 }
+        val manualAttempt = SleepFusionEngine.extendSessionWithSignals(
+            existingStartMs = ms(wakeDate, 0, 30, 0),
+            existingEndMs = ms(wakeDate, 7, 30, 0),
+            existingDurationMinutes = 420L,
+            existingStatus = 0,
+            existingSource = SleepFusionEngine.SOURCE_MANUAL,
+            screenEvents = emptyList(),
+            classifySamples = darkOnlySamples,
+            schedule = defaultSchedule,
+            nowMs = ms(wakeDate, 11, 0, 0),
+            zone = zone
+        )
+        assertNull(manualAttempt)
+    }
 }

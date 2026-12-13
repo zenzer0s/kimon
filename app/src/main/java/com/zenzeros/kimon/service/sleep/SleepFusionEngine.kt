@@ -112,10 +112,12 @@ object SleepFusionEngine {
         if (incomingPrio > existingPrio) return true
         if (incomingPrio < existingPrio) return false
 
-        // Equal priority: upgrade missing-data segment with confirmed segment, or extend fallback
-        // if the user went back to sleep after a brief morning wake.
+        // Equal priority: upgrade missing-data segment with confirmed segment, or extend a session
+        // when post-segment signals show the user stayed asleep or went back to sleep.
         if (incomingStatus < existingStatus) return true
-        if (incomingSource == SOURCE_USAGE_FALLBACK && incomingDurationMinutes > existingDurationMinutes + 15L) {
+        if ((incomingSource == SOURCE_USAGE_FALLBACK || incomingSource == SOURCE_GOOGLE_FUSED) &&
+            incomingDurationMinutes > existingDurationMinutes + 15L
+        ) {
             return true
         }
         return false
@@ -218,49 +220,61 @@ object SleepFusionEngine {
         var boundariesRefined = false
 
         if (sortedScreen.isNotEmpty()) {
-            // Trim bedtime: find the last SCREEN_OFF within [-35m, +45m] of rawStartMs
-            // that transitions into sustained screen-off (at least 15m).
+            // Trim bedtime: find the last user-driven SCREEN_OFF within [-35m, +45m] of rawStartMs
+            // that transitions into sustained screen-off (at least 15m, ignoring passive notification flashes).
             val startWindowMin = rawStartMs - 35L * MINUTE_MS
             val startWindowMax = rawStartMs + 45L * MINUTE_MS
             val offCandidates = sortedScreen.filter {
                 it.type == ScreenEventType.SCREEN_OFF && it.timestampMs in startWindowMin..startWindowMax
             }
             val bestOff = offCandidates.lastOrNull { offEvent ->
-                val nextWake = sortedScreen.firstOrNull {
-                    it.timestampMs > offEvent.timestampMs &&
-                        (it.type == ScreenEventType.SCREEN_ON || it.type == ScreenEventType.USER_UNLOCK)
-                }
+                val isUserSession = wasUserScreenSession(sortedScreen, offEvent)
+                if (!isUserSession) return@lastOrNull false
+                val nextWake = nextRealWakeAfter(sortedScreen, offEvent.timestampMs)
                 nextWake == null || (nextWake.timestampMs - offEvent.timestampMs) >= 15L * MINUTE_MS
             }
             if (bestOff != null && bestOff.timestampMs < endMs - MIN_SEGMENT_MINUTES * MINUTE_MS) {
-                // Only snap if user actually had screen activity around rawStartMs
-                val hadNearActivity = sortedScreen.any {
-                    it.timestampMs in (rawStartMs - 20L * MINUTE_MS)..(bestOff.timestampMs) &&
-                        (it.type == ScreenEventType.SCREEN_ON || it.type == ScreenEventType.USER_UNLOCK || it.type == ScreenEventType.ACTIVITY_ACTIVE)
+                val hadExplicitUserInteraction = hadExplicitUnlockOrActivityInSession(sortedScreen, bestOff)
+                // Moving bedtime forward past Google's estimate requires confirmed unlock/app activity
+                // so a passive notification screen wake can never push bedtime later.
+                val canSnap = if (bestOff.timestampMs > rawStartMs) {
+                    hadExplicitUserInteraction
+                } else {
+                    hadExplicitUserInteraction || abs(bestOff.timestampMs - rawStartMs) <= 20L * MINUTE_MS
                 }
-                if (hadNearActivity || abs(bestOff.timestampMs - rawStartMs) <= 20L * MINUTE_MS) {
+                if (canSnap) {
                     startMs = bestOff.timestampMs
                     boundariesRefined = true
                 }
             }
 
-            // Trim wake time: find the first sustained SCREEN_ON / USER_UNLOCK within [-45m, +35m] of rawEndMs
+            // Trim wake time: find the first sustained real wake within [-45m, +35m] of rawEndMs
             val endWindowMin = rawEndMs - 45L * MINUTE_MS
             val endWindowMax = rawEndMs + 35L * MINUTE_MS
-            val wakeCandidates = sortedScreen.filter {
-                (it.type == ScreenEventType.SCREEN_ON || it.type == ScreenEventType.USER_UNLOCK) &&
-                    it.timestampMs in endWindowMin..endWindowMax &&
-                    it.timestampMs > startMs + MIN_SEGMENT_MINUTES * MINUTE_MS
-            }
-            val sustainedWake = wakeCandidates.firstOrNull { wakeEvent ->
-                val nextOff = sortedScreen.firstOrNull {
-                    it.timestampMs > wakeEvent.timestampMs && it.type == ScreenEventType.SCREEN_OFF
-                }
-                // Sustained wake = stayed on >= 2 min OR no subsequent off within 30 min
-                nextOff == null || (nextOff.timestampMs - wakeEvent.timestampMs) >= 2L * MINUTE_MS
-            }
+            val sustainedWake = findFirstRealWakeInWindow(
+                sortedScreen = sortedScreen,
+                windowStartMs = maxOf(endWindowMin, startMs + MIN_SEGMENT_MINUTES * MINUTE_MS),
+                windowEndMs = endWindowMax
+            )
             if (sustainedWake != null) {
                 endMs = sustainedWake.timestampMs
+                boundariesRefined = true
+            }
+        }
+
+        val sortedClassify = classifySamples.sortedBy { it.timestampMs }
+        if (sortedClassify.isNotEmpty()) {
+            val extended = computeExtendedBounds(
+                currentStartMs = startMs,
+                currentEndMs = endMs,
+                sortedScreen = sortedScreen,
+                sortedClassify = sortedClassify,
+                nowMs = maxOf(endMs, sortedClassify.last().timestampMs),
+                zone = zone
+            )
+            if (extended != null) {
+                startMs = extended.first
+                endMs = extended.second
                 boundariesRefined = true
             }
         }
@@ -268,10 +282,15 @@ object SleepFusionEngine {
         val spanMinutes = ((endMs - startMs) / MINUTE_MS).coerceAtLeast(0L)
         if (spanMinutes < MIN_SEGMENT_MINUTES || spanMinutes > MAX_SLEEP_MINUTES) return null
 
-        val (awakeMinutes, interruptions) = measureInterruptions(sortedScreen, startMs, endMs)
+        val (awakeMinutes, interruptions) = measureCombinedInterruptions(
+            sortedScreenEvents = sortedScreen,
+            sortedClassifySamples = sortedClassify,
+            startMs = startMs,
+            endMs = endMs
+        )
         val asleepMinutes = (spanMinutes - awakeMinutes).coerceAtLeast(MIN_SEGMENT_MINUTES)
 
-        val inRangeSamples = classifySamples.filter { it.timestampMs in startMs..endMs }
+        val inRangeSamples = sortedClassify.filter { it.timestampMs in startMs..endMs }
         val qualityScore = computeQualityScore(
             durationMinutes = asleepMinutes,
             schedule = schedule,
@@ -306,6 +325,93 @@ object SleepFusionEngine {
             qualityScore = qualityScore,
             status = status,
             source = source,
+            dateString = dateString,
+            notes = notesParts.joinToString(" · ")
+        )
+    }
+
+    /**
+     * Checks whether an existing Google Sleep API session was truncated early (e.g., due to a
+     * morning tossing spell or brief phone check before returning to sleep) or had bedtime shifted
+     * by a passive notification wake, using later buffered [ClassifySample] and [ScreenEvent] data.
+     *
+     * Never modifies [SOURCE_MANUAL] or [SOURCE_HEALTH_CONNECT] sessions.
+     */
+    fun extendSessionWithSignals(
+        existingStartMs: Long,
+        existingEndMs: Long,
+        existingDurationMinutes: Long,
+        existingStatus: Int,
+        existingSource: String,
+        screenEvents: List<ScreenEvent>,
+        classifySamples: List<ClassifySample>,
+        schedule: SleepScheduleWindow,
+        nowMs: Long,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): DetectedSleepCandidate? {
+        if (existingSource != SOURCE_GOOGLE_FUSED && existingSource != SOURCE_GOOGLE_API) return null
+        if (existingStartMs >= existingEndMs || classifySamples.isEmpty()) return null
+
+        val sortedScreen = screenEvents.sortedBy { it.timestampMs }
+        val sortedClassify = classifySamples.sortedBy { it.timestampMs }
+
+        val extended = computeExtendedBounds(
+            currentStartMs = existingStartMs,
+            currentEndMs = existingEndMs,
+            sortedScreen = sortedScreen,
+            sortedClassify = sortedClassify,
+            nowMs = nowMs,
+            zone = zone
+        ) ?: return null
+
+        val (newStartMs, newEndMs) = extended
+        val spanMinutes = ((newEndMs - newStartMs) / MINUTE_MS).coerceAtLeast(0L)
+        if (spanMinutes < MIN_SEGMENT_MINUTES || spanMinutes > MAX_SLEEP_MINUTES) return null
+
+        val (awakeMinutes, interruptions) = measureCombinedInterruptions(
+            sortedScreenEvents = sortedScreen,
+            sortedClassifySamples = sortedClassify,
+            startMs = newStartMs,
+            endMs = newEndMs
+        )
+        val asleepMinutes = (spanMinutes - awakeMinutes).coerceAtLeast(MIN_SEGMENT_MINUTES)
+
+        // Require a meaningful >= 20m improvement so already-accurate sessions never churn.
+        if (asleepMinutes < existingDurationMinutes + 20L) return null
+
+        val inRangeSamples = sortedClassify.filter { it.timestampMs in newStartMs..newEndMs }
+        val qualityScore = computeQualityScore(
+            durationMinutes = asleepMinutes,
+            schedule = schedule,
+            startTimeMs = newStartMs,
+            endTimeMs = newEndMs,
+            awakeMinutes = awakeMinutes,
+            interruptionCount = interruptions,
+            classifySamples = inRangeSamples,
+            status = existingStatus,
+            zone = zone
+        )
+
+        val dateString = Instant.ofEpochMilli(newEndMs)
+            .atZone(zone)
+            .toLocalDate()
+            .format(DateTimeFormatter.ISO_LOCAL_DATE)
+
+        val notesParts = buildList {
+            add(formatSourceLabel(SOURCE_GOOGLE_FUSED))
+            if (interruptions > 0) add("$interruptions brief ${if (interruptions == 1) "wake" else "wakes"}")
+            if (existingStatus == 1) add("Partial sensor data")
+        }
+
+        return DetectedSleepCandidate(
+            startTimeEpochMs = newStartMs,
+            endTimeEpochMs = newEndMs,
+            durationMinutes = asleepMinutes,
+            awakeMinutes = awakeMinutes,
+            interruptionCount = interruptions,
+            qualityScore = qualityScore,
+            status = existingStatus,
+            source = SOURCE_GOOGLE_FUSED,
             dateString = dateString,
             notes = notesParts.joinToString(" · ")
         )
@@ -581,44 +687,404 @@ object SleepFusionEngine {
         )
     }
 
-    private fun measureInterruptions(
+    private fun computeExtendedBounds(
+        currentStartMs: Long,
+        currentEndMs: Long,
+        sortedScreen: List<ScreenEvent>,
+        sortedClassify: List<ClassifySample>,
+        nowMs: Long,
+        zone: ZoneId
+    ): Pair<Long, Long>? {
+        var newStartMs = currentStartMs
+        var newEndMs = currentEndMs
+
+        // 1. Backward bedtime healing: recover unbroken dark/still deep sleep immediately before
+        // currentStartMs when zero unlock/app activity happened between them (e.g., passive screen wake).
+        val preWindowStart = currentStartMs - 60L * MINUTE_MS
+        val preSamples = sortedClassify.filter { it.timestampMs in preWindowStart..currentStartMs }
+        if (preSamples.isNotEmpty()) {
+            var tailStart = currentStartMs
+            var cursorMs = currentStartMs
+            for (sample in preSamples.asReversed()) {
+                val gapMs = cursorMs - sample.timestampMs
+                if (gapMs > 15L * MINUTE_MS) break
+                if (sample.confidence >= 80 && sample.light <= 1 && sample.motion <= 2) {
+                    tailStart = sample.timestampMs
+                    cursorMs = sample.timestampMs
+                } else {
+                    break
+                }
+            }
+            val recoveredMin = (currentStartMs - tailStart) / MINUTE_MS
+            if (recoveredMin >= 20L) {
+                val hadUserActivityInRecovered = sortedScreen.any {
+                    it.timestampMs in tailStart..currentStartMs &&
+                        (it.type == ScreenEventType.USER_UNLOCK || it.type == ScreenEventType.ACTIVITY_ACTIVE)
+                }
+                if (!hadUserActivityInRecovered) {
+                    newStartMs = tailStart
+                }
+            }
+        }
+
+        // 2. Forward wake extension: recover continued dark sleep or split morning sleep after
+        // Google Sleep API terminated prematurely.
+        val wakeDate = Instant.ofEpochMilli(currentEndMs).atZone(zone).toLocalDate()
+        val wakeDayCapMs = wakeDate.atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
+        val maxLookaheadMs = if (currentEndMs >= wakeDate.atTime(13, 0).atZone(zone).toInstant().toEpochMilli()) {
+            currentEndMs + 90L * MINUTE_MS
+        } else {
+            min(currentEndMs + 5L * 60L * MINUTE_MS, wakeDayCapMs)
+        }
+        val extensionLimitMs = min(nowMs, maxLookaheadMs)
+
+        if (extensionLimitMs > currentEndMs + 25L * MINUTE_MS) {
+            val postDarkAsleep = sortedClassify.filter {
+                it.timestampMs in (currentEndMs + 1L)..extensionLimitMs &&
+                    it.confidence >= 72 &&
+                    it.light <= 2
+            }
+            val postClusters = mutableListOf<MutableList<ClassifySample>>()
+            for (sample in postDarkAsleep) {
+                val cur = postClusters.lastOrNull()
+                if (cur == null || (sample.timestampMs - cur.last().timestampMs) > 30L * MINUTE_MS) {
+                    postClusters.add(mutableListOf(sample))
+                } else {
+                    cur.add(sample)
+                }
+            }
+
+            var extendedClusterEndMs = currentEndMs
+            var didExtendForward = false
+
+            for (cluster in postClusters) {
+                val cStart = cluster.first().timestampMs
+                val cEnd = cluster.last().timestampMs
+                val gapMs = cStart - extendedClusterEndMs
+                if (gapMs < 0L) continue
+
+                val cDurMin = (cEnd - cStart) / MINUTE_MS
+                val avgConf = cluster.map { it.confidence }.average()
+                val avgLight = cluster.map { it.light }.average()
+
+                // Daytime bright-light guard: if ambient light jumped bright (>=4) during the gap,
+                // the user woke up into daylight — stop extending.
+                val hadBrightGap = sortedClassify.any {
+                    it.timestampMs in (extendedClusterEndMs + 1L) until cStart && it.light >= 4
+                }
+                if (hadBrightGap) break
+
+                val gapUnlockedMs = measureUnlockedScreenMs(sortedScreen, extendedClusterEndMs, cStart)
+                val totalSpanMin = (cEnd - newStartMs) / MINUTE_MS
+                if (totalSpanMin > MAX_SLEEP_MINUTES) break
+
+                val isSeamlessContinuation =
+                    gapMs <= 45L * MINUTE_MS &&
+                        gapUnlockedMs <= 10L * MINUTE_MS &&
+                        cluster.size >= 4 &&
+                        cDurMin >= 25L &&
+                        avgConf >= 78.0 &&
+                        avgLight <= 1.8
+
+                val isSplitMorningSleep =
+                    gapMs <= 120L * MINUTE_MS &&
+                        gapUnlockedMs <= 20L * MINUTE_MS &&
+                        cluster.size >= 8 &&
+                        cDurMin >= 60L &&
+                        avgConf >= 78.0 &&
+                        avgLight <= 1.8 &&
+                        longestLockedStretchMinutes(sortedScreen, cStart, cEnd) >= 45L
+
+                val isTrailingSnoozeBlock =
+                    didExtendForward &&
+                        gapMs <= 25L * MINUTE_MS &&
+                        gapUnlockedMs <= 5L * MINUTE_MS &&
+                        cluster.size >= 4 &&
+                        cDurMin >= 20L &&
+                        avgConf >= 78.0 &&
+                        avgLight <= 1.5
+
+                if (isSeamlessContinuation || isSplitMorningSleep || isTrailingSnoozeBlock) {
+                    extendedClusterEndMs = cEnd
+                    didExtendForward = true
+                } else if (gapMs > 120L * MINUTE_MS) {
+                    break
+                }
+            }
+
+            if (didExtendForward && extendedClusterEndMs > currentEndMs) {
+                val snappedWake = findFirstRealWakeInWindow(
+                    sortedScreen = sortedScreen,
+                    windowStartMs = extendedClusterEndMs - 10L * MINUTE_MS,
+                    windowEndMs = min(nowMs, extendedClusterEndMs + 25L * MINUTE_MS)
+                )
+                if (snappedWake != null && snappedWake.timestampMs > currentEndMs) {
+                    newEndMs = snappedWake.timestampMs
+                } else if ((nowMs - extendedClusterEndMs) >= 15L * MINUTE_MS) {
+                    newEndMs = extendedClusterEndMs
+                }
+            }
+        }
+
+        return if (newStartMs != currentStartMs || newEndMs != currentEndMs) {
+            newStartMs to newEndMs
+        } else {
+            null
+        }
+    }
+
+    private fun wasUserScreenSession(
+        sortedScreen: List<ScreenEvent>,
+        offEvent: ScreenEvent
+    ): Boolean {
+        if (hadExplicitUnlockOrActivityInSession(sortedScreen, offEvent)) return true
+        val prevOn = sortedScreen.lastOrNull {
+            it.timestampMs < offEvent.timestampMs &&
+                it.timestampMs >= offEvent.timestampMs - 30L * MINUTE_MS &&
+                it.type == ScreenEventType.SCREEN_ON
+        } ?: return false
+        return (offEvent.timestampMs - prevOn.timestampMs) >= 45_000L
+    }
+
+    private fun hadExplicitUnlockOrActivityInSession(
+        sortedScreen: List<ScreenEvent>,
+        offEvent: ScreenEvent
+    ): Boolean {
+        val prevOff = sortedScreen.lastOrNull {
+            it.timestampMs < offEvent.timestampMs && it.type == ScreenEventType.SCREEN_OFF
+        }
+        val prevOn = sortedScreen.lastOrNull {
+            it.timestampMs < offEvent.timestampMs &&
+                it.timestampMs >= (prevOff?.timestampMs ?: (offEvent.timestampMs - 30L * MINUTE_MS)) &&
+                it.type == ScreenEventType.SCREEN_ON
+        }
+        val sessionFloor = maxOf(
+            prevOff?.timestampMs ?: 0L,
+            (prevOn?.timestampMs ?: (offEvent.timestampMs - 30L * MINUTE_MS)) - 2_000L
+        )
+        return sortedScreen.any {
+            it.timestampMs in sessionFloor..offEvent.timestampMs &&
+                (it.type == ScreenEventType.USER_UNLOCK || it.type == ScreenEventType.ACTIVITY_ACTIVE)
+        }
+    }
+
+    private fun nextRealWakeAfter(
+        sortedScreen: List<ScreenEvent>,
+        afterMs: Long
+    ): ScreenEvent? {
+        for (event in sortedScreen) {
+            if (event.timestampMs <= afterMs) continue
+            when (event.type) {
+                ScreenEventType.USER_UNLOCK,
+                ScreenEventType.ACTIVITY_ACTIVE -> return event
+                ScreenEventType.SCREEN_ON -> {
+                    val nextOff = sortedScreen.firstOrNull {
+                        it.timestampMs > event.timestampMs && it.type == ScreenEventType.SCREEN_OFF
+                    }
+                    if (nextOff == null || (nextOff.timestampMs - event.timestampMs) >= 30_000L) {
+                        return event
+                    }
+                }
+                ScreenEventType.SCREEN_OFF -> Unit
+            }
+        }
+        return null
+    }
+
+    private fun findFirstRealWakeInWindow(
+        sortedScreen: List<ScreenEvent>,
+        windowStartMs: Long,
+        windowEndMs: Long
+    ): ScreenEvent? {
+        if (windowEndMs <= windowStartMs) return null
+        val candidates = sortedScreen.filter {
+            (it.type == ScreenEventType.SCREEN_ON || it.type == ScreenEventType.USER_UNLOCK) &&
+                it.timestampMs in windowStartMs..windowEndMs
+        }
+        return candidates.firstOrNull { wakeEvent ->
+            val nextOff = sortedScreen.firstOrNull {
+                it.timestampMs > wakeEvent.timestampMs && it.type == ScreenEventType.SCREEN_OFF
+            }
+            val sessionEnd = nextOff?.timestampMs ?: (wakeEvent.timestampMs + 60_000L)
+            val hasExplicitUnlock = wakeEvent.type == ScreenEventType.USER_UNLOCK ||
+                sortedScreen.any {
+                    it.timestampMs in wakeEvent.timestampMs..sessionEnd &&
+                        (it.type == ScreenEventType.USER_UNLOCK || it.type == ScreenEventType.ACTIVITY_ACTIVE)
+                }
+            if (nextOff == null) {
+                hasExplicitUnlock
+            } else {
+                val dur = nextOff.timestampMs - wakeEvent.timestampMs
+                dur >= 2L * MINUTE_MS || (hasExplicitUnlock && dur >= 30_000L)
+            }
+        }
+    }
+
+    private fun measureUnlockedScreenMs(
+        sortedScreen: List<ScreenEvent>,
+        startMs: Long,
+        endMs: Long
+    ): Long {
+        if (endMs <= startMs || sortedScreen.isEmpty()) return 0L
+        var totalMs = 0L
+        var wakeStart: Long? = null
+        var hadExplicit = false
+
+        for (event in sortedScreen) {
+            if (event.timestampMs < startMs) continue
+            if (event.timestampMs > endMs) break
+            when (event.type) {
+                ScreenEventType.SCREEN_ON -> {
+                    if (wakeStart == null) {
+                        wakeStart = event.timestampMs
+                        hadExplicit = false
+                    }
+                }
+                ScreenEventType.USER_UNLOCK,
+                ScreenEventType.ACTIVITY_ACTIVE -> {
+                    if (wakeStart == null) wakeStart = event.timestampMs
+                    hadExplicit = true
+                }
+                ScreenEventType.SCREEN_OFF -> {
+                    val ws = wakeStart
+                    if (ws != null) {
+                        val dur = (event.timestampMs - ws).coerceAtLeast(0L)
+                        if (hadExplicit || dur >= 45_000L) {
+                            totalMs += dur
+                        }
+                        wakeStart = null
+                        hadExplicit = false
+                    }
+                }
+            }
+        }
+        return totalMs
+    }
+
+    private fun longestLockedStretchMinutes(
+        sortedScreen: List<ScreenEvent>,
+        startMs: Long,
+        endMs: Long
+    ): Long {
+        if (endMs <= startMs) return 0L
+        val unlocks = sortedScreen
+            .filter {
+                it.timestampMs in startMs..endMs &&
+                    (it.type == ScreenEventType.USER_UNLOCK || it.type == ScreenEventType.ACTIVITY_ACTIVE)
+            }
+            .map { it.timestampMs }
+        if (unlocks.isEmpty()) return (endMs - startMs) / MINUTE_MS
+
+        var maxGapMs = unlocks.first() - startMs
+        for (i in 1 until unlocks.size) {
+            maxGapMs = maxOf(maxGapMs, unlocks[i] - unlocks[i - 1])
+        }
+        maxGapMs = maxOf(maxGapMs, endMs - unlocks.last())
+        return (maxGapMs / MINUTE_MS).coerceAtLeast(0L)
+    }
+
+    private fun measureCombinedInterruptions(
         sortedScreenEvents: List<ScreenEvent>,
+        sortedClassifySamples: List<ClassifySample>,
         startMs: Long,
         endMs: Long
     ): Pair<Long, Int> {
         val innerStart = startMs + 5L * MINUTE_MS
         val innerEnd = endMs - 5L * MINUTE_MS
-        if (innerEnd <= innerStart || sortedScreenEvents.isEmpty()) return 0L to 0
+        if (innerEnd <= innerStart) return 0L to 0
 
-        var awakeMs = 0L
-        var count = 0
+        val awakeIntervals = mutableListOf<Pair<Long, Long>>()
+        var screenWakeCount = 0
+
+        // 1. Real user screen wakes (exclude passive <45s notification screen flashes without unlock)
         var wakeStart: Long? = null
-
+        var hadExplicit = false
         for (event in sortedScreenEvents) {
             if (event.timestampMs < innerStart) continue
             if (event.timestampMs > innerEnd) break
             when (event.type) {
-                ScreenEventType.SCREEN_ON,
-                ScreenEventType.USER_UNLOCK -> {
+                ScreenEventType.SCREEN_ON -> {
                     if (wakeStart == null) {
                         wakeStart = event.timestampMs
+                        hadExplicit = false
                     }
+                }
+                ScreenEventType.USER_UNLOCK,
+                ScreenEventType.ACTIVITY_ACTIVE -> {
+                    if (wakeStart == null) wakeStart = event.timestampMs
+                    hadExplicit = true
                 }
                 ScreenEventType.SCREEN_OFF -> {
                     val ws = wakeStart
                     if (ws != null) {
                         val dur = (event.timestampMs - ws).coerceAtMost(45L * MINUTE_MS)
-                        if (dur >= 15_000L) {
-                            awakeMs += dur
-                            count += 1
+                        if ((hadExplicit && dur >= 15_000L) || dur >= 45_000L) {
+                            awakeIntervals.add(ws to (ws + dur))
+                            screenWakeCount += 1
                         }
                         wakeStart = null
+                        hadExplicit = false
                     }
                 }
-                ScreenEventType.ACTIVITY_ACTIVE -> Unit
             }
         }
-        return (awakeMs / MINUTE_MS) to count
+
+        // 2. Sustained sensor-detected awake stretches (consecutive conf < 65 spanning >= 12 min)
+        val innerSamples = sortedClassifySamples.filter { it.timestampMs in innerStart..innerEnd }
+        var runStart: Long? = null
+        var runEnd: Long? = null
+        var runCount = 0
+        fun flushAwakeRun() {
+            val rs = runStart
+            val re = runEnd
+            if (rs != null && re != null && runCount >= 2 && (re - rs) >= 5L * MINUTE_MS) {
+                awakeIntervals.add(rs to min(innerEnd, re + 6L * MINUTE_MS))
+            }
+            runStart = null
+            runEnd = null
+            runCount = 0
+        }
+        for (sample in innerSamples) {
+            if (sample.confidence < 65) {
+                if (runStart == null) {
+                    runStart = sample.timestampMs
+                    runEnd = sample.timestampMs
+                    runCount = 1
+                } else if ((sample.timestampMs - (runEnd ?: sample.timestampMs)) <= 20L * MINUTE_MS) {
+                    runEnd = sample.timestampMs
+                    runCount += 1
+                } else {
+                    flushAwakeRun()
+                    runStart = sample.timestampMs
+                    runEnd = sample.timestampMs
+                    runCount = 1
+                }
+            } else {
+                flushAwakeRun()
+            }
+        }
+        flushAwakeRun()
+
+        if (awakeIntervals.isEmpty()) return 0L to screenWakeCount
+
+        // Merge overlapping screen + sensor awake intervals so we never double-count awake time
+        val sortedIntervals = awakeIntervals.sortedBy { it.first }
+        var totalAwakeMs = 0L
+        var curStart = sortedIntervals.first().first
+        var curEnd = sortedIntervals.first().second
+        for (i in 1 until sortedIntervals.size) {
+            val (s, e) = sortedIntervals[i]
+            if (s <= curEnd) {
+                curEnd = maxOf(curEnd, e)
+            } else {
+                totalAwakeMs += (curEnd - curStart)
+                curStart = s
+                curEnd = e
+            }
+        }
+        totalAwakeMs += (curEnd - curStart)
+
+        return (totalAwakeMs / MINUTE_MS) to screenWakeCount
     }
 
     private fun circularMinuteDiff(a: Int, b: Int): Float {

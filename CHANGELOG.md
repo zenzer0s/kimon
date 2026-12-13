@@ -8,6 +8,15 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-13
+
+### Fixed
+- **Sleep Fusion Accuracy (`SleepFusionEngine`, `UsageStatsSleepDetector`, `SleepRepository`)**:
+  - **Truncated morning & split sleep recovery**: extends Google Sleep API sessions when buffered `SleepClassifyEvent` samples confirm continued dark-room sleep (`confidence ≥ 72%`, `light ≤ 2`) after a restless morning spell or brief early-morning phone check, while guarding against bright daytime room/desk false positives and never overwriting Manual or Health Connect entries.
+  - **Passive notification screen-wake guard**: prevents brief unlocked-less notification screen flashes from pulling bedtime forward or counting as overnight interruptions, and heals backward into unbroken dark/still pre-bedtime sleep when no user unlock occurred.
+  - **Lockscreen alarm snooze filtering**: tracks keyguard lock state in `UsageStatsSleepDetector` so lockscreen-only alarm dismissals/snoozes (`deskclock` / `alarmclock` without unlocking) no longer split morning sleep.
+  - **Combined awake-time accounting**: unions real screen wakes with sustained low-confidence sensor awake periods (`confidence < 65%`) without double-counting, and widens `SleepReceiver` post-segment lookaround to 5 hours.
+
 ## [1.2.2] - 2026-12-09
 
 ### Added

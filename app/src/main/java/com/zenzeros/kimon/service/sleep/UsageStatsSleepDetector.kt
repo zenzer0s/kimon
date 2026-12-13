@@ -68,17 +68,36 @@ object UsageStatsSleepDetector {
             val usageEvents = usm.queryEvents(startMs, endMs) ?: return emptyList()
             val event = UsageEvents.Event()
             val result = mutableListOf<SleepFusionEngine.ScreenEvent>()
+            var isKeyguardLocked = false
 
             while (usageEvents.hasNextEvent()) {
                 usageEvents.getNextEvent(event)
                 val mappedType = when (event.eventType) {
-                    UsageEvents.Event.SCREEN_NON_INTERACTIVE -> SleepFusionEngine.ScreenEventType.SCREEN_OFF
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE -> {
+                        isKeyguardLocked = true
+                        SleepFusionEngine.ScreenEventType.SCREEN_OFF
+                    }
+                    UsageEvents.Event.KEYGUARD_SHOWN -> {
+                        isKeyguardLocked = true
+                        null
+                    }
                     UsageEvents.Event.SCREEN_INTERACTIVE -> SleepFusionEngine.ScreenEventType.SCREEN_ON
-                    UsageEvents.Event.KEYGUARD_HIDDEN -> SleepFusionEngine.ScreenEventType.USER_UNLOCK
+                    UsageEvents.Event.KEYGUARD_HIDDEN -> {
+                        isKeyguardLocked = false
+                        SleepFusionEngine.ScreenEventType.USER_UNLOCK
+                    }
                     UsageEvents.Event.ACTIVITY_RESUMED -> {
-                        // Exclude SystemUI / AOD / lockscreen activities from counting as active user usage
-                        val pkg = event.packageName.orEmpty()
-                        if (pkg == "com.android.systemui" || pkg.contains("aod") || pkg.contains("keyguard")) {
+                        // Exclude SystemUI / AOD / lockscreen activities, plus lockscreen-only alarm rings/snoozes
+                        val pkg = event.packageName.orEmpty().lowercase()
+                        val isSystemOverlay = pkg == "com.android.systemui" ||
+                            pkg.contains("aod") ||
+                            pkg.contains("keyguard")
+                        val isLockscreenAlarm = isKeyguardLocked && (
+                            pkg.contains("deskclock") ||
+                                pkg.contains("alarmclock") ||
+                                pkg == "com.sec.android.app.clockpackage"
+                            )
+                        if (isSystemOverlay || isLockscreenAlarm) {
                             null
                         } else {
                             SleepFusionEngine.ScreenEventType.ACTIVITY_ACTIVE

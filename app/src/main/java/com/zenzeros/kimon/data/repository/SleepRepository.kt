@@ -250,15 +250,16 @@ class SleepRepository(
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val schedule = readScheduleWindow()
-        val minHighTierPriority = SleepFusionEngine.sourcePriority(SleepFusionEngine.SOURCE_GOOGLE_API)
+        val minProtectedPriority = SleepFusionEngine.sourcePriority(SleepFusionEngine.SOURCE_HEALTH_CONNECT)
+        val minGooglePriority = SleepFusionEngine.sourcePriority(SleepFusionEngine.SOURCE_GOOGLE_API)
 
         for (targetDate in listOf(today, today.minusDays(1))) {
             val dayStart = targetDate.atStartOfDay(zone).toInstant().toEpochMilli()
             val dayEnd = targetDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             val existingForDay = sleepSessionDao.getSessionsEndingInRange(dayStart, dayEnd)
 
-            // Skip nights that already have a confirmed high-tier session (Manual, HC, or Google Sleep)
-            if (existingForDay.any { SleepFusionEngine.sourcePriority(it.source) >= minHighTierPriority }) {
+            // Never modify Manual or Health Connect sessions automatically
+            if (existingForDay.any { SleepFusionEngine.sourcePriority(it.source) >= minProtectedPriority }) {
                 continue
             }
 
@@ -283,18 +284,19 @@ class SleepRepository(
                 emptyList()
             }
 
-            // Tier 1 local fallback: reconstruct from buffered SleepClassifyEvent samples
-            val candidate = SleepFusionEngine.reconstructFromClassifySamples(
-                targetWakeDate = targetDate,
-                classifySamples = classifySamples,
-                screenEvents = screenEvents,
-                schedule = schedule,
-                nowMs = now,
-                zone = zone
-            ) ?: if (hasUsageAccess && screenEvents.isNotEmpty()) {
-                // Tier 2 local fallback: 0%-battery UsageStats overnight screen-off detection
-                SleepFusionEngine.detectFromScreenEvents(
-                    targetWakeDate = targetDate,
+            val existingGoogle = existingForDay
+                .filter { SleepFusionEngine.sourcePriority(it.source) >= minGooglePriority }
+                .maxByOrNull { it.durationMinutes }
+
+            val candidate = if (existingGoogle != null) {
+                // Check if Google Sleep truncated early (restless morning spell / split sleep)
+                // or if bedtime was shifted by a passive screen flash.
+                SleepFusionEngine.extendSessionWithSignals(
+                    existingStartMs = existingGoogle.startTimeEpochMs,
+                    existingEndMs = existingGoogle.endTimeEpochMs,
+                    existingDurationMinutes = existingGoogle.durationMinutes,
+                    existingStatus = existingGoogle.status,
+                    existingSource = existingGoogle.source,
                     screenEvents = screenEvents,
                     classifySamples = classifySamples,
                     schedule = schedule,
@@ -302,7 +304,27 @@ class SleepRepository(
                     zone = zone
                 )
             } else {
-                null
+                // Tier 1 local fallback: reconstruct from buffered SleepClassifyEvent samples
+                SleepFusionEngine.reconstructFromClassifySamples(
+                    targetWakeDate = targetDate,
+                    classifySamples = classifySamples,
+                    screenEvents = screenEvents,
+                    schedule = schedule,
+                    nowMs = now,
+                    zone = zone
+                ) ?: if (hasUsageAccess && screenEvents.isNotEmpty()) {
+                    // Tier 2 local fallback: 0%-battery UsageStats overnight screen-off detection
+                    SleepFusionEngine.detectFromScreenEvents(
+                        targetWakeDate = targetDate,
+                        screenEvents = screenEvents,
+                        classifySamples = classifySamples,
+                        schedule = schedule,
+                        nowMs = now,
+                        zone = zone
+                    )
+                } else {
+                    null
+                }
             }
 
             if (candidate != null) {

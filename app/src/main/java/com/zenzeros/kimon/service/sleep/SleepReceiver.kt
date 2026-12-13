@@ -16,7 +16,8 @@ class SleepReceiver : BroadcastReceiver() {
 
     companion object {
         const val TAG = "SleepReceiver"
-        private const val LOOKAROUND_MS = 60L * 60L * 1000L
+        private const val LOOKAROUND_BEFORE_MS = 60L * 60L * 1000L
+        private const val LOOKAROUND_AFTER_MS = 5L * 60L * 60L * 1000L
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
@@ -88,18 +89,22 @@ class SleepReceiver : BroadcastReceiver() {
                             continue
                         }
 
+                        val nowMs = System.currentTimeMillis()
+                        val queryStartMs = startTime - LOOKAROUND_BEFORE_MS
+                        val queryEndMs = minOf(nowMs, endTime + LOOKAROUND_AFTER_MS)
+
                         val screenEvents = if (usageEnabled) {
                             UsageStatsSleepDetector.queryScreenEvents(
                                 context = appContext,
-                                startMs = startTime - LOOKAROUND_MS,
-                                endMs = endTime + LOOKAROUND_MS
+                                startMs = queryStartMs,
+                                endMs = queryEndMs
                             )
                         } else {
                             emptyList()
                         }
 
                         val classifySamples = appContext.sleepRepository
-                            .getClassifySamplesInRange(startTime - LOOKAROUND_MS, endTime + LOOKAROUND_MS)
+                            .getClassifySamplesInRange(queryStartMs, queryEndMs)
                             .map {
                                 SleepFusionEngine.ClassifySample(
                                     timestampMs = it.timestampEpochMs,
