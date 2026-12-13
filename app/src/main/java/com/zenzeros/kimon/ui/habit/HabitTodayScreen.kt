@@ -164,7 +164,7 @@ fun HabitTodayScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .semantics { role = Role.RadioButton },
-                            colors = ToggleButtonDefaults.toggleButtonColors(
+                            colors = ToggleButtonDefaults.colors(
                                 containerColor = CustomColors.cardContainerColor,
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 checkedContainerColor = MaterialTheme.colorScheme.primary,

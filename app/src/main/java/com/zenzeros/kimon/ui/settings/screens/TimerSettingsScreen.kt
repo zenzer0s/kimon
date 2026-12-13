@@ -307,7 +307,7 @@ fun TimerSettingsScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .semantics { role = Role.RadioButton },
-                                colors = ToggleButtonDefaults.toggleButtonColors(
+                                colors = ToggleButtonDefaults.colors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     checkedContainerColor = MaterialTheme.colorScheme.primary,

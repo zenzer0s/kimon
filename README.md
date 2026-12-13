@@ -68,7 +68,7 @@ Grab the latest signed APK directly from **[GitHub Releases](https://github.com/
 
 ## Build from Source
 
-Requires **JDK 21** and the **Android SDK** (`compileSdk = 37.1`, `targetSdk = 37`, `minSdk = 29`).
+Requires **JDK 21** and the **Android SDK** (`compileSdk = 37.2`, `targetSdk = 37`, `minSdk = 29`).
 
 ```bash
 ./gradlew assembleDebug          # Build debug APK

@@ -656,7 +656,7 @@ private fun MonthlyActivityCardContent(
                                 onPreviousMonth()
                             },
                             shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                            colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
+                            colors = FilledTonalToggleButtonDefaults.colors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
@@ -682,7 +682,7 @@ private fun MonthlyActivityCardContent(
                                 onNextMonth()
                             },
                             shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                            colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
+                            colors = FilledTonalToggleButtonDefaults.colors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),

@@ -443,7 +443,7 @@ private fun DayEditorialNavigationHeader(
                             onPreviousDay()
                         },
                         shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                        colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
+                        colors = FilledTonalToggleButtonDefaults.colors(
                             containerColor = CustomColors.cardContainerColor,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
@@ -470,7 +470,7 @@ private fun DayEditorialNavigationHeader(
                             onNextDay()
                         },
                         shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                        colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
+                        colors = FilledTonalToggleButtonDefaults.colors(
                             containerColor = CustomColors.cardContainerColor,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             disabledContainerColor = CustomColors.cardContainerColor.copy(alpha = 0.5f),
