@@ -467,7 +467,7 @@ class PomodoroTimerService : Service() {
 
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(state.modeLabel)
-            .setSmallIcon(R.drawable.ic_focus)
+            .setSmallIcon(R.drawable.ic_stat_kimon)
             .setContentIntent(contentIntent)
             .setDeleteIntent(deleteIntent)
             .setOngoing(true)
@@ -546,7 +546,7 @@ class PomodoroTimerService : Service() {
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(state.modeLabel)
-            .setSmallIcon(R.drawable.ic_focus)
+            .setSmallIcon(R.drawable.ic_stat_kimon)
             .setContentIntent(contentIntent)
             .setDeleteIntent(deleteIntent)
             .setOngoing(true)
@@ -663,7 +663,7 @@ class PomodoroTimerService : Service() {
             )
 
             val notification = NotificationCompat.Builder(context, KimonNotificationChannels.CHANNEL_FOCUS_ALERTS)
-                .setSmallIcon(R.drawable.ic_focus)
+                .setSmallIcon(R.drawable.ic_stat_kimon)
                 .setContentTitle(context.getString(R.string.notif_focus_complete_title, modeLabel))
                 .setContentText(context.getString(R.string.notif_focus_complete_body))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)

@@ -164,7 +164,7 @@ object UpdateChecker {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.deployed_app_update)
+            .setSmallIcon(R.drawable.ic_stat_kimon)
             .setContentTitle(context.getString(R.string.update_available_title, version))
             .setContentText(release.name ?: context.getString(R.string.update_available_body))
             .setStyle(
