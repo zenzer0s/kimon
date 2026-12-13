@@ -112,6 +112,7 @@ class PomodoroTimerService : Service() {
                     stopCountdown()
                 }
             }
+            ACTION_NOTIFICATION_DISMISSED -> handleNotificationDismissed()
             else -> {
                 if (!isInForeground) stopSelf()
             }
@@ -329,6 +330,43 @@ class PomodoroTimerService : Service() {
         stopSelf()
     }
 
+    private fun handleNotificationDismissed() {
+        val state = _timerState.value
+        if (state.isRunning && isInForeground && targetEndTimeMs > System.currentTimeMillis()) {
+            // User swiped the notification while Focus is actively running — re-anchor it cleanly
+            // after a short beat so Android finishes clearing the dismissed record first.
+            serviceScope.launch {
+                delay(150L)
+                val current = _timerState.value
+                if (!current.isRunning || !isInForeground) return@launch
+                val remainingMs = (targetEndTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                if (remainingMs <= 0L) return@launch
+                val updated = current.copy(remainingSeconds = ((remainingMs + 999L) / 1000L).toInt())
+                val notif = buildOngoingNotification(updated, logBuild = false)
+                try {
+                    val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    } else {
+                        0
+                    }
+                    ServiceCompat.startForeground(this@PomodoroTimerService, NOTIFICATION_ID, notif, fgsType)
+                } catch (_: Exception) {
+                    if (KimonNotificationChannels.hasNotificationPermission(this@PomodoroTimerService)) {
+                        notificationManager.notify(NOTIFICATION_ID, notif)
+                    }
+                }
+            }
+        } else if (state.isPaused) {
+            // Swiping away a paused timer discards it cleanly (matches Google Clock behavior).
+            if (_notificationActions.subscriptionCount.value > 0) {
+                _notificationActions.tryEmit(TimerNotificationAction.STOP)
+            } else {
+                (applicationContext as? KimonApplication)?.dndController?.restoreDnd()
+                stopCountdown()
+            }
+        }
+    }
+
     private fun scheduleWakeupAlarm(delayMs: Long) {
         val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(1_000L)
@@ -422,16 +460,24 @@ class PomodoroTimerService : Service() {
             .setProgress(progressPct)
             .setStyledByProgress(true)
 
+        val deleteIntent = actionPendingIntent(
+            ACTION_NOTIFICATION_DISMISSED,
+            KimonNotificationChannels.REQ_FOCUS_DISMISS
+        )
+
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle(state.modeLabel)
             .setSmallIcon(R.drawable.ic_focus)
             .setContentIntent(contentIntent)
-            .setOngoing(state.isRunning)
+            .setDeleteIntent(deleteIntent)
+            .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setLocalOnly(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_PROGRESS)
             .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             .setStyle(progressStyle)
-            .setRequestPromotedOngoing(state.isRunning)
+            .setRequestPromotedOngoing(true)
 
         if (state.isRunning) {
             val endTimeText = formatLocalTime(targetEndTimeMs)
@@ -451,7 +497,8 @@ class PomodoroTimerService : Service() {
             val minutes = state.remainingSeconds / 60
             val seconds = state.remainingSeconds % 60
             val timeString = String.format(Locale.US, "%02d:%02d", minutes, seconds)
-            builder.setContentText(getString(R.string.notif_focus_paused, state.modeLabel, timeString))
+            builder.setContentText(getString(R.string.notif_focus_paused, timeString))
+                .setShortCriticalText(timeString)
                 .setUsesChronometer(false)
                 .setShowWhen(false)
                 .addAction(
@@ -492,18 +539,28 @@ class PomodoroTimerService : Service() {
         state: TimerServiceState,
         contentIntent: PendingIntent
     ): Notification {
+        val deleteIntent = actionPendingIntent(
+            ACTION_NOTIFICATION_DISMISSED,
+            KimonNotificationChannels.REQ_FOCUS_DISMISS
+        )
+
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.notification_timer_title))
+            .setContentTitle(state.modeLabel)
             .setSmallIcon(R.drawable.ic_focus)
             .setContentIntent(contentIntent)
-            .setOngoing(state.isRunning)
+            .setDeleteIntent(deleteIntent)
+            .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setLocalOnly(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         if (state.isRunning) {
-            builder.setContentText(state.modeLabel)
+            val totalMinutes = (state.totalSeconds / 60).coerceAtLeast(1)
+            val endTimeText = formatLocalTime(targetEndTimeMs)
+            builder.setContentText(getString(R.string.notif_focus_ends_at, endTimeText, totalMinutes))
                 .setUsesChronometer(true)
                 .setChronometerCountDown(true)
                 .setWhen(targetEndTimeMs)
@@ -517,7 +574,7 @@ class PomodoroTimerService : Service() {
             val minutes = state.remainingSeconds / 60
             val seconds = state.remainingSeconds % 60
             val timeString = String.format(Locale.US, "%02d:%02d", minutes, seconds)
-            builder.setContentText(getString(R.string.notif_focus_paused, state.modeLabel, timeString))
+            builder.setContentText(getString(R.string.notif_focus_paused, timeString))
                 .setUsesChronometer(false)
                 .setShowWhen(false)
                 .addAction(
@@ -550,7 +607,7 @@ class PomodoroTimerService : Service() {
 
     companion object {
         private const val TAG = "PomodoroTimerService"
-        private const val LIVE_PROGRESS_TICK_MS = 30_000L
+        private const val LIVE_PROGRESS_TICK_MS = 60_000L
         const val CHANNEL_ID = KimonNotificationChannels.CHANNEL_FOCUS_TIMER
         const val NOTIFICATION_ID = KimonNotificationChannels.NOTIF_FOCUS_ONGOING
         const val COMPLETION_NOTIFICATION_ID = KimonNotificationChannels.NOTIF_FOCUS_COMPLETE
@@ -562,6 +619,7 @@ class PomodoroTimerService : Service() {
         private const val ACTION_NOTIFICATION_PAUSE = "com.zenzeros.kimon.ACTION_NOTIFICATION_PAUSE"
         private const val ACTION_NOTIFICATION_RESUME = "com.zenzeros.kimon.ACTION_NOTIFICATION_RESUME"
         private const val ACTION_NOTIFICATION_STOP = "com.zenzeros.kimon.ACTION_NOTIFICATION_STOP"
+        private const val ACTION_NOTIFICATION_DISMISSED = "com.zenzeros.kimon.ACTION_NOTIFICATION_DISMISSED"
 
         const val EXTRA_TOTAL_SECONDS = "extra_total_seconds"
         const val EXTRA_REMAINING_SECONDS = "extra_remaining_seconds"

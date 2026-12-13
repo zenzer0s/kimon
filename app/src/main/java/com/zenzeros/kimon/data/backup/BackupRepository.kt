@@ -419,6 +419,7 @@ class BackupRepository(
 
             com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider.updateAllWidgets(context)
             com.zenzeros.kimon.widget.LastNightSleepWidgetProvider.updateAllWidgets(context)
+            com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
 
             Result.success(
                 RestoreSummary(
@@ -471,12 +472,14 @@ class BackupRepository(
             }
             userSettingsRepository.clearAllSettings()
             com.zenzeros.kimon.service.step.StepCounterService.stop(context)
+            com.zenzeros.kimon.service.step.StepSyncScheduler.cancel(context)
             com.zenzeros.kimon.service.sleep.SleepReminderScheduler.cancel(context)
             com.zenzeros.kimon.service.habit.HabitReminderScheduler.cancel(context)
             stepCounterManager?.resetLocalTodayState()
             (context.applicationContext as? com.zenzeros.kimon.KimonApplication)?.sleepMonitorManager?.stopSleepMonitoring()
             com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider.updateAllWidgets(context)
             com.zenzeros.kimon.widget.LastNightSleepWidgetProvider.updateAllWidgets(context)
+            com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)

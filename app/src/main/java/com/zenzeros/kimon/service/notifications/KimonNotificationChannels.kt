@@ -30,8 +30,10 @@ object KimonNotificationChannels {
     const val GROUP_HABITS = "group_habits"
     const val GROUP_UPDATES = "group_updates"
 
-    // Channel IDs (preserve existing IDs so user channel preferences carry over)
-    const val CHANNEL_FOCUS_TIMER = "kimon_pomodoro_timer_channel"
+    // Channel IDs (preserve existing IDs so user channel preferences carry over;
+    // Focus timer migrated to v2 so IMPORTANCE_DEFAULT + silent sound applies cleanly)
+    const val CHANNEL_FOCUS_TIMER = "kimon_focus_timer_v2"
+    private const val LEGACY_CHANNEL_FOCUS_TIMER = "kimon_pomodoro_timer_channel"
     const val CHANNEL_FOCUS_ALERTS = "kimon_pomodoro_alerts_channel"
     const val CHANNEL_SLEEP_SUMMARY = "sleep_summary_channel"
     const val CHANNEL_SLEEP_REMINDER = "sleep_bedtime_reminder_channel"
@@ -55,6 +57,7 @@ object KimonNotificationChannels {
     const val REQ_FOCUS_RESUME = 1102
     const val REQ_FOCUS_STOP = 1103
     const val REQ_FOCUS_WAKEUP = 1104
+    const val REQ_FOCUS_DISMISS = 1105
     const val REQ_BEDTIME_ALARM = 2201
     const val REQ_HABIT_COMPLETE = 4101
     const val REQ_HABIT_ALARM = 4201
@@ -142,18 +145,26 @@ object KimonNotificationChannels {
             )
         )
 
+        // Clean up legacy IMPORTANCE_LOW focus channel so users only see the upgraded silent DEFAULT channel
+        try {
+            nm.deleteNotificationChannel(LEGACY_CHANNEL_FOCUS_TIMER)
+        } catch (_: Exception) {}
+
         val channels = listOf(
-            // 1. Focus: Ongoing silent countdown
+            // 1. Focus: Ongoing silent countdown (IMPORTANCE_DEFAULT + null sound so Live Updates stay
+            // promoted & out of the Silent section without making sound or triggering noisy heads-up)
             NotificationChannel(
                 CHANNEL_FOCUS_TIMER,
                 context.getString(R.string.notification_channel_name),
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = context.getString(R.string.notification_channel_desc)
                 group = GROUP_FOCUS
+                setSound(null, null)
                 setShowBadge(false)
                 enableVibration(false)
                 enableLights(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             },
             // 2. Focus: Session completion heads-up banner (sound/vibration handled by AlarmController)
             NotificationChannel(

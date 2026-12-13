@@ -390,6 +390,7 @@ fun KimonApp(
                     onSetThemeMode = { settingsViewModel.setThemeMode(it) },
                     onSetAppTheme = { settingsViewModel.setAppTheme(it) },
                     onToggleAmoledBlack = { settingsViewModel.toggleAmoledBlack(it) },
+                    onSetWidgetStyle = { settingsViewModel.setWidgetStyle(it) },
                     onBack = navigateBack
                 )
             }
@@ -414,6 +415,7 @@ fun KimonApp(
                 StepSettingsScreen(
                     state = currentSettings.value,
                     onSetDailyStepGoal = { settingsViewModel.setDailyStepGoal(it) },
+                    onToggleStepLiveNotification = { settingsViewModel.toggleStepLiveNotification(it) },
                     onToggleStepGoalNotification = { settingsViewModel.toggleStepGoalNotification(it) },
                     onBack = navigateBack
                 )

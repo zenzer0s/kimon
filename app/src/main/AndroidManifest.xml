@@ -74,6 +74,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".service.step.StepSyncReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".service.notifications.KimonBootReceiver"
             android:exported="true">
             <intent-filter>
@@ -86,6 +90,7 @@
 
         <receiver
             android:name=".widget.LastNightSleepWidgetProvider"
+            android:label="@string/widget_sleep_title"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -99,7 +104,23 @@
         </receiver>
 
         <receiver
+            android:name=".widget.LastNightSleepWideWidgetProvider"
+            android:label="@string/widget_sleep_title"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.zenzeros.kimon.widget.ACTION_UPDATE_SLEEP_WIDGET" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_last_night_sleep_wide_info" />
+        </receiver>
+
+        <receiver
             android:name=".widget.FocusHeatmapWidgetProvider"
+            android:label="@string/widget_heatmap_title"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -110,6 +131,51 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_focus_heatmap_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.FocusCompactWidgetProvider"
+            android:label="@string/widget_heatmap_title"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.zenzeros.kimon.widget.ACTION_UPDATE_HEATMAP_WIDGET" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_focus_compact_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.DailyStepsWidgetProvider"
+            android:label="@string/widget_steps_title"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.zenzeros.kimon.widget.ACTION_UPDATE_STEPS_WIDGET" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_daily_steps_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.DailyStepsCompactWidgetProvider"
+            android:label="@string/widget_steps_title"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.zenzeros.kimon.widget.ACTION_UPDATE_STEPS_WIDGET" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_daily_steps_compact_info" />
         </receiver>
 
         <service

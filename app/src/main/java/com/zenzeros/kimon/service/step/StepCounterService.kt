@@ -95,7 +95,7 @@ class StepCounterService : Service() {
 
                 // Check once-daily goal milestone celebration
                 if (goalNotifEnabled && goal > 0 && steps >= goal) {
-                    maybePostStepGoalNotification(steps, goal, prefs)
+                    maybePostStepGoalNotification(this@StepCounterService, steps, goal)
                 }
 
                 val now = System.currentTimeMillis()
@@ -153,42 +153,6 @@ class StepCounterService : Service() {
         if (!KimonNotificationChannels.hasNotificationPermission(this)) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         nm?.notify(NOTIFICATION_ID, buildOngoingNotification(steps, goal))
-    }
-
-    private fun maybePostStepGoalNotification(
-        steps: Int,
-        goal: Int,
-        prefs: android.content.SharedPreferences
-    ) {
-        if (!KimonNotificationChannels.hasNotificationPermission(this)) return
-        val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
-        if (prefs.getString(KEY_LAST_GOAL_NOTIFIED_DATE, null) == today) return
-
-        val locale = Locale.getDefault()
-        val formattedSteps = NumberFormat.getNumberInstance(locale).format(steps)
-        val distanceKm = StepCounterManager.calculateDistanceKm(steps)
-        val calories = StepCounterManager.calculateCaloriesKcal(steps)
-
-        val contentIntent = KimonNotificationChannels.createDeepLinkPendingIntent(
-            context = this,
-            destination = KimonNotificationChannels.DEST_STEPS,
-            requestCode = GOAL_NOTIFICATION_ID
-        )
-
-        val notification = NotificationCompat.Builder(this, KimonNotificationChannels.CHANNEL_STEP_MILESTONE)
-            .setSmallIcon(R.drawable.ic_trophy)
-            .setContentTitle(getString(R.string.notif_step_goal_title))
-            .setContentText(getString(R.string.notif_step_goal_body, formattedSteps, distanceKm, calories))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setAutoCancel(true)
-            .setContentIntent(contentIntent)
-            .build()
-
-        try {
-            NotificationManagerCompat.from(this).notify(GOAL_NOTIFICATION_ID, notification)
-            prefs.edit().putString(KEY_LAST_GOAL_NOTIFIED_DATE, today).apply()
-        } catch (_: SecurityException) {}
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -280,6 +244,43 @@ class StepCounterService : Service() {
             try {
                 context.stopService(intent)
             } catch (_: Exception) {}
+        }
+
+        fun maybePostStepGoalNotification(
+            context: Context,
+            steps: Int,
+            goal: Int
+        ) {
+            if (!KimonNotificationChannels.hasNotificationPermission(context)) return
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            if (prefs.getString(KEY_LAST_GOAL_NOTIFIED_DATE, null) == today) return
+
+            val locale = Locale.getDefault()
+            val formattedSteps = NumberFormat.getNumberInstance(locale).format(steps)
+            val distanceKm = StepCounterManager.calculateDistanceKm(steps)
+            val calories = StepCounterManager.calculateCaloriesKcal(steps)
+
+            val contentIntent = KimonNotificationChannels.createDeepLinkPendingIntent(
+                context = context,
+                destination = KimonNotificationChannels.DEST_STEPS,
+                requestCode = GOAL_NOTIFICATION_ID
+            )
+
+            val notification = NotificationCompat.Builder(context, KimonNotificationChannels.CHANNEL_STEP_MILESTONE)
+                .setSmallIcon(R.drawable.ic_trophy)
+                .setContentTitle(context.getString(R.string.notif_step_goal_title))
+                .setContentText(context.getString(R.string.notif_step_goal_body, formattedSteps, distanceKm, calories))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setAutoCancel(true)
+                .setContentIntent(contentIntent)
+                .build()
+
+            try {
+                NotificationManagerCompat.from(context).notify(GOAL_NOTIFICATION_ID, notification)
+                prefs.edit().putString(KEY_LAST_GOAL_NOTIFIED_DATE, today).apply()
+            } catch (_: SecurityException) {}
         }
     }
 }

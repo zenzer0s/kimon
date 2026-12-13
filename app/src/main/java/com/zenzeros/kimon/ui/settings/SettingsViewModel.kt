@@ -45,6 +45,7 @@ data class SettingsUiState(
     val themeMode: String = "SYSTEM",
     val appTheme: AppTheme = AppTheme.Dynamic,
     val amoledBlack: Boolean = false,
+    val widgetStyle: com.zenzeros.kimon.widget.WidgetStyle = com.zenzeros.kimon.widget.WidgetStyle.PIXEL_EXPRESSIVE,
     val sleepMonitoringEnabled: Boolean = false,
     val sleepUsageFallbackEnabled: Boolean = true,
     val healthConnectSyncEnabled: Boolean = false,
@@ -58,6 +59,7 @@ data class SettingsUiState(
     val stepCounterEnabled: Boolean = true,
     val dailyStepGoal: Int = 8000,
     val stepGoalNotificationEnabled: Boolean = true,
+    val stepLiveNotificationEnabled: Boolean = false,
     val habitReminderEnabled: Boolean = false,
     val habitReminderHour: Int = 20,
     val habitReminderMinute: Int = 0
@@ -101,6 +103,7 @@ class SettingsViewModel(
         val themeMode: String,
         val appTheme: AppTheme,
         val amoledBlack: Boolean,
+        val widgetStyle: com.zenzeros.kimon.widget.WidgetStyle,
         val sleepMonitoring: Boolean,
         val sleepUsageFallback: Boolean,
         val healthConnect: Boolean,
@@ -117,6 +120,7 @@ class SettingsViewModel(
         val wakeHour: Int,
         val wakeMinute: Int,
         val stepGoalNotif: Boolean,
+        val stepLiveNotif: Boolean,
         val habitReminder: Boolean,
         val habitHour: Int,
         val habitMinute: Int
@@ -158,9 +162,10 @@ class SettingsViewModel(
                 userSettingsRepository.themeMode,
                 userSettingsRepository.appTheme,
                 userSettingsRepository.amoledBlack,
-                userSettingsRepository.sleepUsageFallbackEnabled
-            ) { mode, appTheme, amoled, usageFallback ->
-                Tuple4(mode, appTheme, amoled, usageFallback)
+                userSettingsRepository.sleepUsageFallbackEnabled,
+                userSettingsRepository.widgetStyle
+            ) { mode, appTheme, amoled, usageFallback, wStyle ->
+                Tuple5(mode, appTheme, amoled, usageFallback, wStyle)
             },
             combine(
                 userSettingsRepository.sleepMonitoringEnabled,
@@ -176,6 +181,7 @@ class SettingsViewModel(
                 themeMode = themeUsage.a,
                 appTheme = themeUsage.b,
                 amoledBlack = themeUsage.c,
+                widgetStyle = themeUsage.e,
                 sleepMonitoring = sleep,
                 sleepUsageFallback = themeUsage.d,
                 healthConnect = hc,
@@ -199,11 +205,12 @@ class SettingsViewModel(
             ) { wHour, wMin -> wHour to wMin },
             combine(
                 userSettingsRepository.stepGoalNotificationEnabled,
+                userSettingsRepository.stepLiveNotificationEnabled,
                 userSettingsRepository.habitReminderEnabled,
                 userSettingsRepository.habitReminderHour,
                 userSettingsRepository.habitReminderMinute
-            ) { stepGoalNotif, habitOn, hHour, hMin ->
-                Tuple4(stepGoalNotif, habitOn, hHour, hMin)
+            ) { stepGoalNotif, stepLiveNotif, habitOn, hHour, hMin ->
+                Tuple5(stepGoalNotif, stepLiveNotif, habitOn, hHour, hMin)
             }
         ) { sleepNotif, wakeTime, otherNotif ->
             NotificationSettingsGroup(
@@ -214,9 +221,10 @@ class SettingsViewModel(
                 wakeHour = wakeTime.first,
                 wakeMinute = wakeTime.second,
                 stepGoalNotif = otherNotif.a,
-                habitReminder = otherNotif.b,
-                habitHour = otherNotif.c,
-                habitMinute = otherNotif.d
+                stepLiveNotif = otherNotif.b,
+                habitReminder = otherNotif.c,
+                habitHour = otherNotif.d,
+                habitMinute = otherNotif.e
             )
         }
     ) { timer, auto, sound, appGroup, notifGroup ->
@@ -241,6 +249,7 @@ class SettingsViewModel(
             themeMode = appGroup.themeMode,
             appTheme = appGroup.appTheme,
             amoledBlack = appGroup.amoledBlack,
+            widgetStyle = appGroup.widgetStyle,
             sleepMonitoringEnabled = appGroup.sleepMonitoring,
             sleepUsageFallbackEnabled = appGroup.sleepUsageFallback,
             healthConnectSyncEnabled = appGroup.healthConnect,
@@ -254,6 +263,7 @@ class SettingsViewModel(
             stepCounterEnabled = appGroup.stepCounter,
             dailyStepGoal = appGroup.stepGoal,
             stepGoalNotificationEnabled = notifGroup.stepGoalNotif,
+            stepLiveNotificationEnabled = notifGroup.stepLiveNotif,
             habitReminderEnabled = notifGroup.habitReminder,
             habitReminderHour = notifGroup.habitHour,
             habitReminderMinute = notifGroup.habitMinute
@@ -267,15 +277,29 @@ class SettingsViewModel(
     fun toggleStepCounter(enabled: Boolean) = viewModelScope.launch {
         userSettingsRepository.setStepCounterEnabled(enabled)
         val context = application?.applicationContext ?: return@launch
-        if (enabled && (application as? KimonApplication)?.stepCounterManager?.hasPermission() == true) {
-            com.zenzeros.kimon.service.step.StepCounterService.start(context)
+        val kimonApp = application as? KimonApplication
+        if (enabled && kimonApp?.stepCounterManager?.hasPermission() == true) {
+            if (userSettingsRepository.stepLiveNotificationEnabled.first()) {
+                com.zenzeros.kimon.service.step.StepCounterService.start(context)
+                com.zenzeros.kimon.service.step.StepSyncScheduler.cancel(context)
+            } else {
+                com.zenzeros.kimon.service.step.StepCounterService.stop(context)
+                kimonApp.stepCounterManager.startListening()
+                com.zenzeros.kimon.service.step.StepSyncScheduler.schedule(context)
+            }
         } else {
             com.zenzeros.kimon.service.step.StepCounterService.stop(context)
+            com.zenzeros.kimon.service.step.StepSyncScheduler.cancel(context)
+            kimonApp?.stepCounterManager?.stopListening()
         }
     }
 
     fun setDailyStepGoal(goal: Int) = viewModelScope.launch {
         userSettingsRepository.setDailyStepGoal(goal.coerceIn(1000, 50000))
+    }
+
+    fun setWidgetStyle(style: com.zenzeros.kimon.widget.WidgetStyle) = viewModelScope.launch {
+        userSettingsRepository.setWidgetStyle(style)
     }
 
     fun setWorkDuration(minutes: Int) = viewModelScope.launch {
@@ -415,6 +439,23 @@ class SettingsViewModel(
 
     fun toggleStepGoalNotification(enabled: Boolean) = viewModelScope.launch {
         userSettingsRepository.setStepGoalNotificationEnabled(enabled)
+    }
+
+    fun toggleStepLiveNotification(enabled: Boolean) = viewModelScope.launch {
+        userSettingsRepository.setStepLiveNotificationEnabled(enabled)
+        val context = application?.applicationContext ?: return@launch
+        val kimonApp = application as? KimonApplication
+        val hasPerm = kimonApp?.stepCounterManager?.hasPermission() == true
+        val stepEnabled = userSettingsRepository.stepCounterEnabled.first()
+        if (enabled && stepEnabled && hasPerm) {
+            com.zenzeros.kimon.service.step.StepSyncScheduler.cancel(context)
+            com.zenzeros.kimon.service.step.StepCounterService.start(context)
+        } else {
+            com.zenzeros.kimon.service.step.StepCounterService.stop(context)
+            if (stepEnabled && hasPerm) {
+                com.zenzeros.kimon.service.step.StepSyncScheduler.schedule(context)
+            }
+        }
     }
 
     fun toggleHabitReminder(enabled: Boolean) = viewModelScope.launch {

@@ -300,6 +300,8 @@
     <string name="settings_section_step_sensor">Sensor &amp; Hardware</string>
     <string name="settings_step_sensor_title">Hardware Step Sensor</string>
     <string name="settings_step_sensor_desc">Dedicated low-power pedometer chip</string>
+    <string name="settings_step_sensor_desc_sync">Hardware DSP · Syncs every 30 min (0 MB idle RAM)</string>
+    <string name="settings_step_sensor_desc_live">Live background service active</string>
     <string name="settings_step_info_title">On-Device &amp; Private</string>
     <string name="settings_step_info_desc">Steps are detected entirely on-device using your phone\'s dedicated low-power pedometer hardware sensor with zero battery drain, zero network usage, and complete privacy.</string>
 
@@ -315,6 +317,11 @@
     <string name="update_check_failed">Couldn\'t check for updates</string>
 
     <!-- Widgets -->
+    <string name="widget_steps_title">Daily Steps</string>
+    <string name="widget_steps_desc">Wide daily steps progress &amp; goal</string>
+    <string name="widget_steps_compact_desc">Compact daily steps ring &amp; goal</string>
+    <string name="widget_sleep_wide_desc">Wide last night\'s sleep summary &amp; schedule</string>
+    <string name="widget_focus_compact_desc">Compact today\'s focus &amp; streak grid</string>
     <string name="widget_bedtime">Bedtime</string>
     <string name="widget_wake_up">Wake Up</string>
     <string name="widget_sleep_empty_title">No sleep recorded yet</string>
@@ -338,7 +345,7 @@
 
     <string name="notif_focus_complete_title">%1$s complete</string>
     <string name="notif_focus_complete_body">Great work! Tap to open Kimon for your next session.</string>
-    <string name="notif_focus_paused">%1$s · Paused (%2$s left)</string>
+    <string name="notif_focus_paused">Paused · %1$s left</string>
     <string name="notif_sleep_summary_title">Last night\'s sleep: %1$s</string>
     <string name="notif_sleep_summary_body">Slept %1$s · Woke up %2$s</string>
     <string name="notif_sleep_summary_expanded">Duration: %1$s (%2$s · %3$d%%)\nGoal: %4$s\nSlept: %5$s\nWoke up: %6$s</string>
@@ -359,6 +366,8 @@
     <string name="settings_bedtime_reminder">Bedtime reminder</string>
     <string name="settings_bedtime_reminder_desc">Remind me to wind down before sleep</string>
     <string name="settings_bedtime_time">Reminder time</string>
+    <string name="settings_step_live_notif">Live step notification</string>
+    <string name="settings_step_live_notif_desc">Persistent status-bar counter · Off uses 0 MB idle RAM with 30m sync</string>
     <string name="settings_step_goal_notif">Daily goal milestone</string>
     <string name="settings_step_goal_notif_desc">Notify once per day when you hit your step target</string>
     <string name="settings_habit_reminder_title">Habit Reminder</string>

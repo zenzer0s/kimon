@@ -64,6 +64,7 @@ import java.text.NumberFormat
 fun StepSettingsScreen(
     state: SettingsUiState,
     onSetDailyStepGoal: (Int) -> Unit,
+    onToggleStepLiveNotification: (Boolean) -> Unit = {},
     onToggleStepGoalNotification: (Boolean) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -201,7 +202,11 @@ fun StepSettingsScreen(
 
             SettingsNavListItem(
                 title = stringResource(R.string.settings_step_sensor_title),
-                subtitle = stringResource(R.string.settings_step_sensor_desc),
+                subtitle = if (state.stepLiveNotificationEnabled) {
+                    stringResource(R.string.settings_step_sensor_desc_live)
+                } else {
+                    stringResource(R.string.settings_step_sensor_desc_sync)
+                },
                 iconRes = R.drawable.ic_sensors,
                 index = 0,
                 count = 1,
@@ -240,12 +245,22 @@ fun StepSettingsScreen(
             SettingsSectionHeader(title = stringResource(R.string.settings_section_notifications))
 
             SettingsSwitchListItem(
+                title = stringResource(R.string.settings_step_live_notif),
+                subtitle = stringResource(R.string.settings_step_live_notif_desc),
+                iconRes = R.drawable.ic_notifications,
+                checked = state.stepLiveNotificationEnabled,
+                index = 0,
+                count = 2,
+                onCheckedChange = onToggleStepLiveNotification
+            )
+
+            SettingsSwitchListItem(
                 title = stringResource(R.string.settings_step_goal_notif),
                 subtitle = stringResource(R.string.settings_step_goal_notif_desc),
                 iconRes = R.drawable.ic_trophy,
                 checked = state.stepGoalNotificationEnabled,
-                index = 0,
-                count = 1,
+                index = 1,
+                count = 2,
                 onCheckedChange = onToggleStepGoalNotification
             )
 

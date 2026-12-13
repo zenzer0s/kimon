@@ -16,8 +16,10 @@ import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.zenzeros.kimon.service.step.StepCounterService
+import com.zenzeros.kimon.service.step.StepSyncScheduler
 import com.zenzeros.kimon.ui.KimonApp
 import com.zenzeros.kimon.update.UpdateChecker
+import com.zenzeros.kimon.widget.DailyStepsWidgetProvider
 import com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider
 import com.zenzeros.kimon.widget.LastNightSleepWidgetProvider
 import kotlinx.coroutines.Dispatchers
@@ -69,14 +71,24 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Starting a `health` foreground service is always allowed while an Activity is started.
         lifecycleScope.launch(Dispatchers.IO) {
             val kimonApp = applicationContext as? KimonApplication ?: return@launch
             try {
-                if (kimonApp.userSettingsRepository.stepCounterEnabled.first() &&
+                val settings = kimonApp.userSettingsRepository
+                if (settings.stepCounterEnabled.first() &&
                     kimonApp.stepCounterManager.hasPermission()
                 ) {
-                    StepCounterService.start(kimonApp)
+                    if (settings.stepLiveNotificationEnabled.first()) {
+                        StepSyncScheduler.cancel(kimonApp)
+                        StepCounterService.start(kimonApp)
+                    } else {
+                        StepCounterService.stop(kimonApp)
+                        // Read hardware step counter immediately and listen only while app is open;
+                        // periodic 30-min sync keeps widgets & Room fresh at 0 MB idle RAM.
+                        kimonApp.stepCounterManager.syncOnceNow()
+                        kimonApp.stepCounterManager.startListening()
+                        StepSyncScheduler.schedule(kimonApp)
+                    }
                 }
             } catch (_: Exception) {}
 
@@ -87,6 +99,18 @@ class MainActivity : ComponentActivity() {
 
             try {
                 kimonApp.sleepRepository.reconcileRecentSleep()
+            } catch (_: Exception) {}
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val kimonApp = applicationContext as? KimonApplication ?: return
+        kimonApp.applicationScope.launch {
+            try {
+                if (!kimonApp.userSettingsRepository.stepLiveNotificationEnabled.first()) {
+                    kimonApp.stepCounterManager.stopListening()
+                }
             } catch (_: Exception) {}
         }
     }
@@ -102,6 +126,7 @@ class MainActivity : ComponentActivity() {
             lastWidgetRefreshMs = now
             LastNightSleepWidgetProvider.updateAllWidgets(this)
             FocusHeatmapWidgetProvider.updateAllWidgets(this)
+            DailyStepsWidgetProvider.updateAllWidgets(this)
         }
     }
 

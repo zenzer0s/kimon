@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.zenzeros.kimon.data.repository.UserSettingsRepository
 import com.zenzeros.kimon.service.step.StepCounterManager
 import com.zenzeros.kimon.service.step.StepCounterService
+import com.zenzeros.kimon.service.step.StepSyncScheduler
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -133,7 +136,18 @@ class StepViewModel(
     fun onPermissionResult(granted: Boolean) {
         _hasPermission.value = granted
         if (granted) {
-            StepCounterService.start(stepCounterManager.context)
+            viewModelScope.launch {
+                val liveNotif = userSettingsRepository.stepLiveNotificationEnabled.first()
+                if (liveNotif) {
+                    StepSyncScheduler.cancel(stepCounterManager.context)
+                    StepCounterService.start(stepCounterManager.context)
+                } else {
+                    StepCounterService.stop(stepCounterManager.context)
+                    stepCounterManager.syncOnceNow()
+                    stepCounterManager.startListening()
+                    StepSyncScheduler.schedule(stepCounterManager.context)
+                }
+            }
         }
     }
 

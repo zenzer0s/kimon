@@ -49,6 +49,7 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         val NOTHING_OS_THEME = booleanPreferencesKey("nothing_os_theme")
         val CLOCK_STYLE = stringPreferencesKey("clock_style")
         val DIAL_TICK_ANIMATION = booleanPreferencesKey("dial_tick_animation")
+        val WIDGET_STYLE = stringPreferencesKey("widget_style")
 
         // Sleep Monitor
         val SLEEP_MONITORING_ENABLED = booleanPreferencesKey("sleep_monitoring_enabled")
@@ -67,6 +68,7 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         val STEP_COUNTER_ENABLED = booleanPreferencesKey("step_counter_enabled")
         val DAILY_STEP_GOAL = intPreferencesKey("daily_step_goal")
         val STEP_GOAL_NOTIFICATION_ENABLED = booleanPreferencesKey("step_goal_notification_enabled")
+        val STEP_LIVE_NOTIFICATION_ENABLED = booleanPreferencesKey("step_live_notification_enabled")
 
         // Habit Tracker
         val HABIT_REMINDER_ENABLED = booleanPreferencesKey("habit_reminder_enabled")
@@ -226,6 +228,10 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         prefs[PreferencesKeys.TARGET_WAKE_MINUTE] ?: 0
     }
 
+    val widgetStyle: Flow<com.zenzeros.kimon.widget.WidgetStyle> = context.dataStore.data.map { prefs ->
+        com.zenzeros.kimon.widget.WidgetStyle.fromId(prefs[PreferencesKeys.WIDGET_STYLE])
+    }
+
     val stepCounterEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.STEP_COUNTER_ENABLED] ?: true
     }
@@ -236,6 +242,10 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
 
     val stepGoalNotificationEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.STEP_GOAL_NOTIFICATION_ENABLED] ?: true
+    }
+
+    val stepLiveNotificationEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[PreferencesKeys.STEP_LIVE_NOTIFICATION_ENABLED] ?: false
     }
 
     val habitReminderEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -251,16 +261,28 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
     }
 
     // --- Setters ---
+    suspend fun setWidgetStyle(style: com.zenzeros.kimon.widget.WidgetStyle) {
+        context.dataStore.edit { prefs -> prefs[PreferencesKeys.WIDGET_STYLE] = style.id }
+        com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
+        com.zenzeros.kimon.widget.LastNightSleepWidgetProvider.updateAllWidgets(context)
+        com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider.updateAllWidgets(context)
+    }
+
     suspend fun setStepCounterEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[PreferencesKeys.STEP_COUNTER_ENABLED] = enabled }
     }
 
     suspend fun setDailyStepGoal(goal: Int) {
         context.dataStore.edit { prefs -> prefs[PreferencesKeys.DAILY_STEP_GOAL] = goal }
+        com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
     }
 
     suspend fun setStepGoalNotificationEnabled(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[PreferencesKeys.STEP_GOAL_NOTIFICATION_ENABLED] = enabled }
+    }
+
+    suspend fun setStepLiveNotificationEnabled(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[PreferencesKeys.STEP_LIVE_NOTIFICATION_ENABLED] = enabled }
     }
 
     suspend fun setSleepSummaryNotificationEnabled(enabled: Boolean) {

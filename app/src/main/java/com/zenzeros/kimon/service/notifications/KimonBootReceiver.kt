@@ -9,6 +9,7 @@ import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.service.habit.HabitReminderScheduler
 import com.zenzeros.kimon.service.sleep.SleepReminderScheduler
 import com.zenzeros.kimon.service.step.StepCounterService
+import com.zenzeros.kimon.service.step.StepSyncScheduler
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -45,14 +46,18 @@ class KimonBootReceiver : BroadcastReceiver() {
                 }
 
                 if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-                    // On Android 15+ (API 35+), starting a `health` FGS from BOOT_COMPLETED is
-                    // prohibited; MainActivity.onStart() starts StepCounterService in foreground.
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM &&
-                        settings.stepCounterEnabled.first() &&
-                        appContext.stepCounterManager.hasPermission()
-                    ) {
-                        Log.i(TAG, "Restarting StepCounterService after $action")
-                        StepCounterService.start(appContext)
+                    if (settings.stepCounterEnabled.first() && appContext.stepCounterManager.hasPermission()) {
+                        if (settings.stepLiveNotificationEnabled.first()) {
+                            // On Android 15+ (API 35+), starting a `health` FGS from BOOT_COMPLETED is
+                            // prohibited; MainActivity.onStart() starts StepCounterService in foreground.
+                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                                Log.i(TAG, "Restarting StepCounterService after $action")
+                                StepCounterService.start(appContext)
+                            }
+                        } else {
+                            Log.i(TAG, "Scheduling 30-min periodic hardware step sync after $action")
+                            StepSyncScheduler.schedule(appContext)
+                        }
                     }
                 }
 

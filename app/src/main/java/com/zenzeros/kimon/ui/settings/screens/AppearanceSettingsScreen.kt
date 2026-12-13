@@ -31,7 +31,9 @@ import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
 import com.zenzeros.kimon.ui.settings.components.SettingsSwitchListItem
 import com.zenzeros.kimon.ui.settings.components.ThemePicker
 import com.zenzeros.kimon.ui.settings.components.ThemePickerListItem
+import com.zenzeros.kimon.ui.settings.components.WidgetStylePicker
 import com.zenzeros.kimon.ui.theme.AppTheme
+import com.zenzeros.kimon.widget.WidgetStyle
 
 @Composable
 fun AppearanceSettingsScreen(
@@ -39,6 +41,7 @@ fun AppearanceSettingsScreen(
     onSetThemeMode: (String) -> Unit,
     onSetAppTheme: (AppTheme) -> Unit,
     onToggleAmoledBlack: (Boolean) -> Unit,
+    onSetWidgetStyle: (WidgetStyle) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -107,6 +110,18 @@ fun AppearanceSettingsScreen(
                 onThemeSelected = { theme ->
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSetAppTheme(theme)
+                }
+            )
+
+            SettingsSectionHeader(title = "Home screen widgets")
+
+            // 4. Widget Style Picker (Pixel Expressive, Editorial, Health Rings, Geometric)
+            WidgetStylePicker(
+                currentStyle = state.widgetStyle,
+                isDarkMode = isDarkMode,
+                onStyleSelected = { style ->
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSetWidgetStyle(style)
                 }
             )
 

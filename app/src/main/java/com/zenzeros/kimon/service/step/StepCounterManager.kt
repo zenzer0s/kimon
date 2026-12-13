@@ -10,6 +10,7 @@ import android.hardware.SensorManager
 import androidx.core.content.ContextCompat
 import com.zenzeros.kimon.data.local.dao.StepRecordDao
 import com.zenzeros.kimon.data.local.entity.StepRecordEntity
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -75,6 +77,57 @@ class StepCounterManager(
         if (!isListening) return
         sensorManager?.unregisterListener(this)
         isListening = false
+    }
+
+    /**
+     * Performs a fast one-shot read of the hardware `TYPE_STEP_COUNTER` DSP without keeping any
+     * background service or persistent sensor listener alive. Returns the updated daily step count.
+     */
+    suspend fun syncOnceNow(timeoutMs: Long = 2_000L): Int {
+        loadSavedTodaySteps()
+        pruneOldHistoryIfDue()
+        val counter = stepCounterSensor ?: return _todaySteps.value
+        val manager = sensorManager ?: return _todaySteps.value
+        if (!hasPermission()) return _todaySteps.value
+
+        if (isListening) {
+            runCatching { manager.flush(this) }
+            return _todaySteps.value
+        }
+
+        val reading = CompletableDeferred<Long?>()
+        val oneShotListener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                val raw = event?.values?.firstOrNull()?.toLong()
+                if (raw != null && !reading.isCompleted) {
+                    reading.complete(raw)
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+
+        val registered = try {
+            manager.registerListener(
+                oneShotListener,
+                counter,
+                SensorManager.SENSOR_DELAY_NORMAL,
+                0
+            )
+        } catch (_: Exception) {
+            false
+        }
+
+        if (!registered) return _todaySteps.value
+
+        try {
+            val rawSteps = withTimeoutOrNull(timeoutMs) { reading.await() }
+            if (rawSteps != null) {
+                calculateDailySteps(rawSteps)
+            }
+        } finally {
+            runCatching { manager.unregisterListener(oneShotListener) }
+        }
+        return _todaySteps.value
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
@@ -141,6 +194,7 @@ class StepCounterManager(
         _todaySteps.value = todayStepsCount
         if (todayStepsCount != previousTodaySteps) {
             persistTodayStepsToRoom(today, todayStepsCount)
+            com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = isNewDay)
         }
     }
 
@@ -158,6 +212,7 @@ class StepCounterManager(
 
         _todaySteps.value = todayStepsCount
         persistTodayStepsToRoom(today, todayStepsCount)
+        com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = false)
     }
 
     fun resetLocalTodayState() {
@@ -167,6 +222,7 @@ class StepCounterManager(
             .remove(KEY_LAST_RAW_STEPS)
             .apply()
         _todaySteps.value = 0
+        com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
     }
 
     fun syncTodayFromRestoredSteps(steps: Int, replaceExisting: Boolean) {
@@ -183,6 +239,7 @@ class StepCounterManager(
             .remove(KEY_LAST_RAW_STEPS)
             .apply()
         _todaySteps.value = targetSteps
+        com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
     }
 
     private fun persistTodayStepsToRoom(dateString: String, steps: Int) {

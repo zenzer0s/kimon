@@ -14,6 +14,7 @@ import com.zenzeros.kimon.domain.usecase.GetYearStatsUseCase
 import com.zenzeros.kimon.service.habit.HabitReminderScheduler
 import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
 import com.zenzeros.kimon.service.sleep.SleepReminderScheduler
+import com.zenzeros.kimon.service.step.StepSyncScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -100,6 +101,15 @@ class KimonApplication : Application() {
                         userSettingsRepository.habitReminderHour.first(),
                         userSettingsRepository.habitReminderMinute.first()
                     )
+                }
+            } catch (_: Exception) {}
+
+            try {
+                if (userSettingsRepository.stepCounterEnabled.first() &&
+                    !userSettingsRepository.stepLiveNotificationEnabled.first() &&
+                    stepCounterManager.hasPermission()
+                ) {
+                    StepSyncScheduler.schedule(this@KimonApplication)
                 }
             } catch (_: Exception) {}
         }
