@@ -44,12 +44,18 @@
 
 ---
 
-### Habits, Themes & Widgets
+### Habits & Themes
 <img src="fastlane/metadata/android/en-US/images/banners/banner_habits_themes.png" alt="Kimon Habits and Themes" width="100%"/>
 
 - **Habits** — daily binary or goal-based habits, 7-day strip, streaks, 12-week heatmap, and reminders.
-- **Widgets** — 6 fixed-size (`4×2` & `2×2`) home-screen widgets across 4 selectable styles in Google Sans Flex.
 - **Private & offline** — Material You + AMOLED themes, no accounts, no ads, and one-tap JSON backup.
+
+---
+
+### Home-Screen Widgets
+<img src="fastlane/metadata/android/en-US/images/banners/banner_widgets.png" alt="Kimon 24 Home-Screen Widgets across 4 Styles" width="100%"/>
+
+- **24 designs** — 6 fixed-size (`4×2` & `2×2`) widgets for Steps, Sleep, and Focus across 4 selectable styles in Google Sans Flex.
 
 > See every screen in Dark & Light mode in the **[Screenshots Gallery](SCREENSHOTS.md)**.
 
