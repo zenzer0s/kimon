@@ -114,6 +114,7 @@ import com.zenzeros.kimon.ui.focus.FocusScreen
 import com.zenzeros.kimon.ui.habit.HabitStatsScreen
 import com.zenzeros.kimon.ui.habit.HabitTodayScreen
 import com.zenzeros.kimon.ui.habit.HabitViewModel
+import com.zenzeros.kimon.ui.habit.rememberEditorialPalette
 import com.zenzeros.kimon.ui.navigation.KimonNavKey
 import com.zenzeros.kimon.ui.plan.PlanScreen
 import com.zenzeros.kimon.ui.pomodoro.PomodoroViewModel
@@ -130,6 +131,7 @@ import com.zenzeros.kimon.ui.settings.screens.TimerSettingsScreen
 import com.zenzeros.kimon.ui.sleep.SleepScreen
 import com.zenzeros.kimon.ui.step.StepScreen
 import com.zenzeros.kimon.ui.components.rememberHealthModularPalette
+import com.zenzeros.kimon.ui.theme.HabitScreenStyle
 import com.zenzeros.kimon.ui.theme.WellnessScreenStyle
 import com.zenzeros.kimon.ui.theme.CustomColors
 import com.zenzeros.kimon.ui.theme.KimonTheme
@@ -394,6 +396,7 @@ fun KimonApp(
                     onToggleAmoledBlack = { settingsViewModel.toggleAmoledBlack(it) },
                     onSetWidgetStyle = { settingsViewModel.setWidgetStyle(it) },
                     onSetWellnessScreenStyle = { settingsViewModel.setWellnessScreenStyle(it) },
+                    onSetHabitScreenStyle = { settingsViewModel.setHabitScreenStyle(it) },
                     onBack = navigateBack
                 )
             }
@@ -479,20 +482,25 @@ fun KimonApp(
                     val topHaptic = LocalHapticFeedback.current
                     val currentTabForHeader = enabledTabs.getOrNull(selectedTabIndex)
                     val healthPalette = rememberHealthModularPalette()
+                    val editorialPalette = rememberEditorialPalette()
                     val isHealthModularWellness = settingsState.wellnessScreenStyle == WellnessScreenStyle.HEALTH_MODULAR &&
                         (currentTabForHeader == KimonTab.SLEEP || currentTabForHeader == KimonTab.STEPS)
+                    val isEditorialHabits = settingsState.habitScreenStyle == HabitScreenStyle.EDITORIAL &&
+                        (currentTabForHeader == KimonTab.HABITS || currentTabForHeader == KimonTab.HABIT_STATS)
                     val rootSurfaceBg by animateColorAsState(
-                        targetValue = if (isHealthModularWellness) {
-                            healthPalette.bg
-                        } else {
-                            Color.Transparent
+                        targetValue = when {
+                            isHealthModularWellness -> healthPalette.bg
+                            isEditorialHabits -> editorialPalette.bg
+                            else -> Color.Transparent
                         },
                         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                         label = "rootWellnessBg"
                     )
                     val hideTopHeader = (activeWorkspace == KimonWorkspace.FOCUS &&
                         currentTabForHeader == KimonTab.FOCUS &&
-                        pomodoroUiState.timerStatus == TimerStatus.RUNNING) || isHealthModularWellness
+                        pomodoroUiState.timerStatus == TimerStatus.RUNNING) ||
+                        isHealthModularWellness ||
+                        isEditorialHabits
 
                     Column(
                         modifier = Modifier
@@ -609,12 +617,16 @@ fun KimonApp(
                                         )
                                         KimonTab.HABITS -> HabitTodayScreen(
                                             viewModel = habitViewModel,
+                                            screenStyle = settingsState.habitScreenStyle,
+                                            onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
                                             isAddingHabit = isHabitAdding,
                                             onOpenAddHabit = { isHabitAdding = true },
                                             onDismissAddHabit = { isHabitAdding = false }
                                         )
                                         KimonTab.HABIT_STATS -> HabitStatsScreen(
-                                            viewModel = habitViewModel
+                                            viewModel = habitViewModel,
+                                            screenStyle = settingsState.habitScreenStyle,
+                                            onOpenDrawer = { coroutineScope.launch { drawerState.open() } }
                                         )
                                     }
                                 }
@@ -624,10 +636,10 @@ fun KimonApp(
 
                 // 1.5 Floating Material 3 Expressive Navigation Toolbar
                 if (!isSettingsOpen) {
-                    val bottomScrimColor = if (isHealthModularWellness) {
-                        healthPalette.bg.copy(alpha = 0.94f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
+                    val bottomScrimColor = when {
+                        isHealthModularWellness -> healthPalette.bg.copy(alpha = 0.94f)
+                        isEditorialHabits -> editorialPalette.bg.copy(alpha = 0.94f)
+                        else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
                     }
                     Box(
                         modifier = Modifier
@@ -713,9 +725,11 @@ fun KimonApp(
 
                     val isBreakTimer = pomodoroUiState.currentMode != com.zenzeros.kimon.ui.pomodoro.PomodoroMode.FOCUS
                     val useHealthDockChrome = isHealthModularWellness && !showTimerDock
+                    val useEditorialDockChrome = isEditorialHabits && !showTimerDock
                     val dockToolbarContainerColor by animateColorAsState(
                         targetValue = when {
                             useHealthDockChrome -> healthPalette.navBg
+                            useEditorialDockChrome -> editorialPalette.navBg
                             showTimerDock && isBreakTimer -> MaterialTheme.colorScheme.tertiaryContainer
                             else -> MaterialTheme.colorScheme.primaryContainer
                         },
@@ -725,6 +739,7 @@ fun KimonApp(
                     val dockToolbarContentColor by animateColorAsState(
                         targetValue = when {
                             useHealthDockChrome -> healthPalette.fg
+                            useEditorialDockChrome -> editorialPalette.fg
                             showTimerDock && isBreakTimer -> MaterialTheme.colorScheme.onTertiaryContainer
                             else -> MaterialTheme.colorScheme.onPrimaryContainer
                         },
@@ -912,6 +927,7 @@ fun KimonApp(
                                                     useHealthDockChrome && isSelected -> {
                                                         if (tab == KimonTab.STEPS) healthPalette.stepsChipBg else healthPalette.sleepChipBg
                                                     }
+                                                    useEditorialDockChrome && isSelected -> editorialPalette.navActiveBg
                                                     isSelected -> MaterialTheme.colorScheme.primary
                                                     else -> Color.Transparent
                                                 },
@@ -922,6 +938,8 @@ fun KimonApp(
                                                 targetValue = when {
                                                     useHealthDockChrome && isSelected -> healthPalette.fg
                                                     useHealthDockChrome -> healthPalette.navIdleFg
+                                                    useEditorialDockChrome && isSelected -> editorialPalette.navActiveFg
+                                                    useEditorialDockChrome -> editorialPalette.navIdleFg
                                                     isSelected -> MaterialTheme.colorScheme.onPrimary
                                                     else -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
                                                 },
@@ -1059,6 +1077,7 @@ fun KimonApp(
 
                                 val displayedFabMode = lastVisibleFabMode
                                 val isRunningFab = displayedFabMode == CompanionFabMode.TIMER_PAUSE
+                                val useEditorialFab = isEditorialHabits && displayedFabMode == CompanionFabMode.ADD_HABIT
                                 val iconState = when (displayedFabMode) {
                                     CompanionFabMode.ADD_TASK,
                                     CompanionFabMode.ADD_HABIT -> MorphingActionIconState.ADD
@@ -1072,6 +1091,7 @@ fun KimonApp(
                                 val fabCorner by animateDpAsState(
                                     targetValue = when {
                                         fabPressed -> 12.dp
+                                        useEditorialFab -> 28.dp
                                         isRunningFab -> 16.dp
                                         displayedFabMode == CompanionFabMode.ADD_TASK ||
                                             displayedFabMode == CompanionFabMode.ADD_HABIT -> 18.dp
@@ -1108,28 +1128,28 @@ fun KimonApp(
                                     }
                                 }
                                 val fabBg by animateColorAsState(
-                                    targetValue = if (isRunningFab) {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    } else {
-                                        MaterialTheme.colorScheme.tertiary
+                                    targetValue = when {
+                                        useEditorialFab -> editorialPalette.navActiveBg
+                                        isRunningFab -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                        else -> MaterialTheme.colorScheme.tertiary
                                     },
                                     animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                     label = "companionFabBg"
                                 )
                                 val fabContent by animateColorAsState(
-                                    targetValue = if (isRunningFab) {
-                                        MaterialTheme.colorScheme.tertiary
-                                    } else {
-                                        MaterialTheme.colorScheme.onTertiary
+                                    targetValue = when {
+                                        useEditorialFab -> editorialPalette.navActiveFg
+                                        isRunningFab -> MaterialTheme.colorScheme.tertiary
+                                        else -> MaterialTheme.colorScheme.onTertiary
                                     },
                                     animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                     label = "companionFabContent"
                                 )
                                 val fabBorderColor by animateColorAsState(
-                                    targetValue = if (isRunningFab) {
-                                        MaterialTheme.colorScheme.tertiary
-                                    } else {
-                                        Color.Transparent
+                                    targetValue = when {
+                                        useEditorialFab -> Color.Transparent
+                                        isRunningFab -> MaterialTheme.colorScheme.tertiary
+                                        else -> Color.Transparent
                                     },
                                     animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                     label = "companionFabBorder"

@@ -29,11 +29,13 @@ import com.zenzeros.kimon.ui.settings.SettingsUiState
 import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
 import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
 import com.zenzeros.kimon.ui.settings.components.SettingsSwitchListItem
+import com.zenzeros.kimon.ui.settings.components.HabitScreenStylePicker
 import com.zenzeros.kimon.ui.settings.components.ThemePicker
 import com.zenzeros.kimon.ui.settings.components.ThemePickerListItem
 import com.zenzeros.kimon.ui.settings.components.WellnessScreenStylePicker
 import com.zenzeros.kimon.ui.settings.components.WidgetStylePicker
 import com.zenzeros.kimon.ui.theme.AppTheme
+import com.zenzeros.kimon.ui.theme.HabitScreenStyle
 import com.zenzeros.kimon.ui.theme.WellnessScreenStyle
 import com.zenzeros.kimon.widget.WidgetStyle
 
@@ -45,6 +47,7 @@ fun AppearanceSettingsScreen(
     onToggleAmoledBlack: (Boolean) -> Unit,
     onSetWidgetStyle: (WidgetStyle) -> Unit = {},
     onSetWellnessScreenStyle: (WellnessScreenStyle) -> Unit = {},
+    onSetHabitScreenStyle: (HabitScreenStyle) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -128,9 +131,21 @@ fun AppearanceSettingsScreen(
                 }
             )
 
+            SettingsSectionHeader(title = "Habits style")
+
+            // 5. Habits Screen Style Picker (Pixel Expressive | Editorial)
+            HabitScreenStylePicker(
+                currentStyle = state.habitScreenStyle,
+                isDarkMode = isDarkMode,
+                onStyleSelected = { style ->
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSetHabitScreenStyle(style)
+                }
+            )
+
             SettingsSectionHeader(title = "Home screen widgets")
 
-            // 5. Widget Style Picker (Pixel Expressive, Editorial, Health Rings, Geometric)
+            // 6. Widget Style Picker (Pixel Expressive, Editorial, Health Rings, Geometric)
             WidgetStylePicker(
                 currentStyle = state.widgetStyle,
                 isDarkMode = isDarkMode,

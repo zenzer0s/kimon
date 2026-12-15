@@ -59,10 +59,12 @@ data class HabitBreakdownItem(
 
 data class HabitInsightsState(
     val consistencyRate30d: Float = 0f,
+    val consistencyDeltaPct: Int? = null,
     val totalCheckIns30d: Int = 0,
     val perfectDays30d: Int = 0,
     val bestStreakAllTime: Int = 0,
     val heatmapDays: List<HabitHeatmapDay> = emptyList(),
+    val extendedHeatmapDays: List<HabitHeatmapDay> = emptyList(),
     val breakdown: List<HabitBreakdownItem> = emptyList()
 )
 
@@ -234,7 +236,10 @@ object HabitStatsCalculator {
         today: LocalDate
     ): HabitInsightsState {
         if (habits.isEmpty()) {
-            return HabitInsightsState(heatmapDays = buildEmptyHeatmap(today))
+            return HabitInsightsState(
+                heatmapDays = buildEmptyHeatmap(today, weeks = 12),
+                extendedHeatmapDays = buildEmptyHeatmap(today, weeks = 18)
+            )
         }
 
         // 30-day window
@@ -289,11 +294,12 @@ object HabitStatsCalculator {
 
         val bestStreakAllTime = breakdown.maxOfOrNull { it.bestStreak } ?: 0
 
-        // 12-week Monday-aligned heatmap (84 cells ending on Sunday of current week)
+        // 18-week Monday-aligned heatmap (126 cells) for GitHub-style Editorial Stats
+        // plus 12-week slice (last 84 cells) for Pixel Expressive Stats.
         val currentWeekMonday = today.minusDays((today.dayOfWeek.value - 1).toLong())
-        val startMonday = currentWeekMonday.minusWeeks(11)
-        val heatmap = (0L until 84L).map { offset ->
-            val d = startMonday.plusDays(offset)
+        val startMonday18 = currentWeekMonday.minusWeeks(17)
+        val extendedHeatmap = (0L until 126L).map { offset ->
+            val d = startMonday18.plusDays(offset)
             val isFuture = d.isAfter(today)
             val ratio = if (isFuture) {
                 0f
@@ -317,25 +323,51 @@ object HabitStatsCalculator {
                 isFuture = isFuture
             )
         }
+        val heatmap = extendedHeatmap.takeLast(84)
+
+        // Compare current 30d consistency vs previous 30d (days 30..59 ago) when prior check-ins exist
+        var prevScheduled30 = 0
+        var prevCompleted30 = 0
+        for (offset in 59L downTo 30L) {
+            val d = today.minusDays(offset)
+            for (habit in habits) {
+                if (habit.isScheduledOn(d)) {
+                    prevScheduled30++
+                    if ((logsIndex[habit.id]?.get(d) ?: 0) >= habit.targetCount.coerceAtLeast(1)) {
+                        prevCompleted30++
+                    }
+                }
+            }
+        }
+        val currentRate30d = if (totalScheduled30 > 0) {
+            (totalCompleted30.toFloat() / totalScheduled30.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val consistencyDeltaPct = if (prevScheduled30 > 0 && prevCompleted30 > 0) {
+            val prevRate = (prevCompleted30.toFloat() / prevScheduled30.toFloat()).coerceIn(0f, 1f)
+            ((currentRate30d - prevRate) * 100f).toInt()
+        } else {
+            null
+        }
 
         return HabitInsightsState(
-            consistencyRate30d = if (totalScheduled30 > 0) {
-                (totalCompleted30.toFloat() / totalScheduled30.toFloat()).coerceIn(0f, 1f)
-            } else {
-                0f
-            },
+            consistencyRate30d = currentRate30d,
+            consistencyDeltaPct = consistencyDeltaPct,
             totalCheckIns30d = totalCompleted30,
             perfectDays30d = perfectDays30,
             bestStreakAllTime = bestStreakAllTime,
             heatmapDays = heatmap,
+            extendedHeatmapDays = extendedHeatmap,
             breakdown = breakdown
         )
     }
 
-    private fun buildEmptyHeatmap(today: LocalDate): List<HabitHeatmapDay> {
+    private fun buildEmptyHeatmap(today: LocalDate, weeks: Int = 12): List<HabitHeatmapDay> {
         val currentWeekMonday = today.minusDays((today.dayOfWeek.value - 1).toLong())
-        val startMonday = currentWeekMonday.minusWeeks(11)
-        return (0L until 84L).map { offset ->
+        val startMonday = currentWeekMonday.minusWeeks((weeks - 1).toLong())
+        val totalDays = (weeks * 7).toLong()
+        return (0L until totalDays).map { offset ->
             val d = startMonday.plusDays(offset)
             HabitHeatmapDay(
                 date = d,

@@ -53,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.theme.CustomColors
+import com.zenzeros.kimon.ui.theme.HabitScreenStyle
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.bottomListItemShape
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.heroCardShape
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.middleListItemShape
@@ -64,10 +65,22 @@ import kotlin.math.roundToInt
 @Composable
 fun HabitStatsScreen(
     viewModel: HabitViewModel,
+    screenStyle: HabitScreenStyle = HabitScreenStyle.PIXEL_EXPRESSIVE,
+    onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val insights = state.insights
+
+    if (screenStyle == HabitScreenStyle.EDITORIAL) {
+        HabitEditorialStatsContent(
+            insights = insights,
+            hasHabits = state.allHabits.isNotEmpty(),
+            onOpenDrawer = onOpenDrawer,
+            modifier = modifier
+        )
+        return
+    }
 
     LazyColumn(
         modifier = modifier

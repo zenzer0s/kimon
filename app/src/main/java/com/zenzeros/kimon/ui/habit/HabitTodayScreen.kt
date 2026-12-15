@@ -73,6 +73,7 @@ import com.zenzeros.kimon.R
 import com.zenzeros.kimon.data.local.entity.HabitEntity
 import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.theme.CustomColors
+import com.zenzeros.kimon.ui.theme.HabitScreenStyle
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.bottomListItemShape
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.heroCardShape
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.middleListItemShape
@@ -87,6 +88,8 @@ import kotlin.math.roundToInt
 @Composable
 fun HabitTodayScreen(
     viewModel: HabitViewModel,
+    screenStyle: HabitScreenStyle = HabitScreenStyle.PIXEL_EXPRESSIVE,
+    onOpenDrawer: (() -> Unit)? = null,
     isAddingHabit: Boolean = false,
     onOpenAddHabit: () -> Unit = {},
     onDismissAddHabit: () -> Unit = {},
@@ -106,7 +109,27 @@ fun HabitTodayScreen(
         state.scheduledHabits
     }
 
-    LazyColumn(
+    if (screenStyle == HabitScreenStyle.EDITORIAL) {
+        HabitEditorialTodayContent(
+            state = state,
+            displayedHabits = displayedHabits,
+            hasOffScheduleHabits = hasOffScheduleHabits,
+            showAllHabits = showAllHabits,
+            onToggleShowAll = { showAllHabits = it },
+            onOpenDrawer = onOpenDrawer,
+            onPreviousDay = { viewModel.previousDay() },
+            onNextDay = { viewModel.nextDay() },
+            onResetToToday = { viewModel.resetToToday() },
+            onSelectDate = { viewModel.selectDate(it) },
+            onToggleHabit = { viewModel.toggleHabit(it) },
+            onIncrementHabit = { viewModel.incrementHabit(it) },
+            onDecrementHabit = { viewModel.decrementHabit(it) },
+            onEditHabit = { editingHabit = it },
+            onOpenAddHabit = onOpenAddHabit,
+            modifier = modifier
+        )
+    } else {
+        LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .bouncyScroll(),
@@ -275,6 +298,7 @@ fun HabitTodayScreen(
                     }
                 }
             }
+        }
         }
     }
 
