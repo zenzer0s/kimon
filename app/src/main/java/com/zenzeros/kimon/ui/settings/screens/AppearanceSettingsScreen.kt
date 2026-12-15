@@ -31,8 +31,10 @@ import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
 import com.zenzeros.kimon.ui.settings.components.SettingsSwitchListItem
 import com.zenzeros.kimon.ui.settings.components.ThemePicker
 import com.zenzeros.kimon.ui.settings.components.ThemePickerListItem
+import com.zenzeros.kimon.ui.settings.components.WellnessScreenStylePicker
 import com.zenzeros.kimon.ui.settings.components.WidgetStylePicker
 import com.zenzeros.kimon.ui.theme.AppTheme
+import com.zenzeros.kimon.ui.theme.WellnessScreenStyle
 import com.zenzeros.kimon.widget.WidgetStyle
 
 @Composable
@@ -42,6 +44,7 @@ fun AppearanceSettingsScreen(
     onSetAppTheme: (AppTheme) -> Unit,
     onToggleAmoledBlack: (Boolean) -> Unit,
     onSetWidgetStyle: (WidgetStyle) -> Unit = {},
+    onSetWellnessScreenStyle: (WellnessScreenStyle) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -113,9 +116,21 @@ fun AppearanceSettingsScreen(
                 }
             )
 
+            SettingsSectionHeader(title = "Sleep & Steps style")
+
+            // 4. Wellness Screen Style Picker (Pixel Expressive | Health Modular)
+            WellnessScreenStylePicker(
+                currentStyle = state.wellnessScreenStyle,
+                isDarkMode = isDarkMode,
+                onStyleSelected = { style ->
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSetWellnessScreenStyle(style)
+                }
+            )
+
             SettingsSectionHeader(title = "Home screen widgets")
 
-            // 4. Widget Style Picker (Pixel Expressive, Editorial, Health Rings, Geometric)
+            // 5. Widget Style Picker (Pixel Expressive, Editorial, Health Rings, Geometric)
             WidgetStylePicker(
                 currentStyle = state.widgetStyle,
                 isDarkMode = isDarkMode,

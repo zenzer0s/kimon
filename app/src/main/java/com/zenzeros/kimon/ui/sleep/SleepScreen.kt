@@ -102,6 +102,7 @@ import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.components.expressiveDirectionalTextTransition
 import com.zenzeros.kimon.ui.theme.CustomColors
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
+import com.zenzeros.kimon.ui.theme.WellnessScreenStyle
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -122,6 +123,8 @@ fun SleepScreen(
         )
     ),
     @Suppress("UNUSED_PARAMETER") showStepCounter: Boolean = false,
+    screenStyle: WellnessScreenStyle = WellnessScreenStyle.PIXEL_EXPRESSIVE,
+    onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -142,6 +145,23 @@ fun SleepScreen(
     val today = LocalDate.now(zone)
     val selectedDate = state.selectedDate ?: today
     val isSelectedDayToday = selectedDate == today
+
+    if (screenStyle == WellnessScreenStyle.HEALTH_MODULAR) {
+        SleepHealthModularContent(
+            state = state,
+            selectedDate = selectedDate,
+            today = today,
+            timeFormatter = timeFormatter,
+            zone = zone,
+            onOpenDrawer = onOpenDrawer,
+            onPreviousDay = { viewModel.previousDay() },
+            onNextDay = { viewModel.nextDay() },
+            onResetToToday = { viewModel.resetToToday() },
+            onSelectNight = { viewModel.selectDate(it) },
+            modifier = modifier
+        )
+        return
+    }
 
     val activeSession = state.displayedSession
     val durationMinutes = state.displayedDurationMinutes

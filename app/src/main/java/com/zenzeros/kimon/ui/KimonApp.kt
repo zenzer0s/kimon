@@ -129,6 +129,8 @@ import com.zenzeros.kimon.ui.settings.screens.StepSettingsScreen
 import com.zenzeros.kimon.ui.settings.screens.TimerSettingsScreen
 import com.zenzeros.kimon.ui.sleep.SleepScreen
 import com.zenzeros.kimon.ui.step.StepScreen
+import com.zenzeros.kimon.ui.components.rememberHealthModularPalette
+import com.zenzeros.kimon.ui.theme.WellnessScreenStyle
 import com.zenzeros.kimon.ui.theme.CustomColors
 import com.zenzeros.kimon.ui.theme.KimonTheme
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
@@ -391,6 +393,7 @@ fun KimonApp(
                     onSetAppTheme = { settingsViewModel.setAppTheme(it) },
                     onToggleAmoledBlack = { settingsViewModel.toggleAmoledBlack(it) },
                     onSetWidgetStyle = { settingsViewModel.setWidgetStyle(it) },
+                    onSetWellnessScreenStyle = { settingsViewModel.setWellnessScreenStyle(it) },
                     onBack = navigateBack
                 )
             }
@@ -475,13 +478,26 @@ fun KimonApp(
                     )
                     val topHaptic = LocalHapticFeedback.current
                     val currentTabForHeader = enabledTabs.getOrNull(selectedTabIndex)
-                    val hideTopHeader = activeWorkspace == KimonWorkspace.FOCUS &&
+                    val healthPalette = rememberHealthModularPalette()
+                    val isHealthModularWellness = settingsState.wellnessScreenStyle == WellnessScreenStyle.HEALTH_MODULAR &&
+                        (currentTabForHeader == KimonTab.SLEEP || currentTabForHeader == KimonTab.STEPS)
+                    val rootSurfaceBg by animateColorAsState(
+                        targetValue = if (isHealthModularWellness) {
+                            healthPalette.bg
+                        } else {
+                            Color.Transparent
+                        },
+                        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        label = "rootWellnessBg"
+                    )
+                    val hideTopHeader = (activeWorkspace == KimonWorkspace.FOCUS &&
                         currentTabForHeader == KimonTab.FOCUS &&
-                        pomodoroUiState.timerStatus == TimerStatus.RUNNING
+                        pomodoroUiState.timerStatus == TimerStatus.RUNNING) || isHealthModularWellness
 
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .background(rootSurfaceBg)
                             .graphicsLayer {
                                 scaleX = mainContentScale
                                 scaleY = mainContentScale
@@ -557,8 +573,15 @@ fun KimonApp(
                             tabStateHolder.SaveableStateProvider(key = tab) {
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     when (tab) {
-                                        KimonTab.SLEEP -> SleepScreen(showStepCounter = false)
-                                        KimonTab.STEPS -> StepScreen()
+                                        KimonTab.SLEEP -> SleepScreen(
+                                            showStepCounter = false,
+                                            screenStyle = settingsState.wellnessScreenStyle,
+                                            onOpenDrawer = { coroutineScope.launch { drawerState.open() } }
+                                        )
+                                        KimonTab.STEPS -> StepScreen(
+                                            screenStyle = settingsState.wellnessScreenStyle,
+                                            onOpenDrawer = { coroutineScope.launch { drawerState.open() } }
+                                        )
                                         KimonTab.PLAN -> PlanScreen(
                                             isAddingTask = isPlanAddingTask,
                                             focusDurationMinutes = settingsState.workDurationMinutes,
@@ -601,6 +624,11 @@ fun KimonApp(
 
                 // 1.5 Floating Material 3 Expressive Navigation Toolbar
                 if (!isSettingsOpen) {
+                    val bottomScrimColor = if (isHealthModularWellness) {
+                        healthPalette.bg.copy(alpha = 0.94f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
+                    }
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -611,7 +639,7 @@ fun KimonApp(
                                 Brush.verticalGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
+                                        bottomScrimColor
                                     )
                                 )
                             )
@@ -684,20 +712,21 @@ fun KimonApp(
                     val dockRestartRotation = remember { Animatable(0f) }
 
                     val isBreakTimer = pomodoroUiState.currentMode != com.zenzeros.kimon.ui.pomodoro.PomodoroMode.FOCUS
+                    val useHealthDockChrome = isHealthModularWellness && !showTimerDock
                     val dockToolbarContainerColor by animateColorAsState(
-                        targetValue = if (showTimerDock && isBreakTimer) {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.primaryContainer
+                        targetValue = when {
+                            useHealthDockChrome -> healthPalette.navBg
+                            showTimerDock && isBreakTimer -> MaterialTheme.colorScheme.tertiaryContainer
+                            else -> MaterialTheme.colorScheme.primaryContainer
                         },
                         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                         label = "dockToolbarContainerColor"
                     )
                     val dockToolbarContentColor by animateColorAsState(
-                        targetValue = if (showTimerDock && isBreakTimer) {
-                            MaterialTheme.colorScheme.onTertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                        targetValue = when {
+                            useHealthDockChrome -> healthPalette.fg
+                            showTimerDock && isBreakTimer -> MaterialTheme.colorScheme.onTertiaryContainer
+                            else -> MaterialTheme.colorScheme.onPrimaryContainer
                         },
                         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                         label = "dockToolbarContentColor"
@@ -879,18 +908,35 @@ fun KimonApp(
                                                 label = "dockPillPadding"
                                             )
                                             val pillBg by animateColorAsState(
-                                                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                                targetValue = when {
+                                                    useHealthDockChrome && isSelected -> {
+                                                        if (tab == KimonTab.STEPS) healthPalette.stepsChipBg else healthPalette.sleepChipBg
+                                                    }
+                                                    isSelected -> MaterialTheme.colorScheme.primary
+                                                    else -> Color.Transparent
+                                                },
                                                 animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                                 label = "dockPillBg"
                                             )
                                             val pillContentColor by animateColorAsState(
-                                                targetValue = if (isSelected) {
-                                                    MaterialTheme.colorScheme.onPrimary
-                                                } else {
-                                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
+                                                targetValue = when {
+                                                    useHealthDockChrome && isSelected -> healthPalette.fg
+                                                    useHealthDockChrome -> healthPalette.navIdleFg
+                                                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                                                    else -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f)
                                                 },
                                                 animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                                 label = "dockPillContent"
+                                            )
+                                            val pillIconTint by animateColorAsState(
+                                                targetValue = when {
+                                                    useHealthDockChrome && isSelected -> {
+                                                        if (tab == KimonTab.STEPS) healthPalette.stepsAccent else healthPalette.sleepAccent
+                                                    }
+                                                    else -> pillContentColor
+                                                },
+                                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                                label = "dockPillIconTint"
                                             )
 
                                             Surface(
@@ -927,6 +973,7 @@ fun KimonApp(
                                                     Icon(
                                                         painter = painterResource(tab.iconRes),
                                                         contentDescription = stringResource(tab.titleRes),
+                                                        tint = pillIconTint,
                                                         modifier = Modifier
                                                             .size(22.dp)
                                                             .graphicsLayer {

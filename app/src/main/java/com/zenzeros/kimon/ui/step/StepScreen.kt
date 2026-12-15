@@ -88,6 +88,7 @@ import com.zenzeros.kimon.ui.components.bouncyScroll
 import com.zenzeros.kimon.ui.components.expressiveDirectionalTextTransition
 import com.zenzeros.kimon.ui.theme.CustomColors
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
+import com.zenzeros.kimon.ui.theme.WellnessScreenStyle
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -104,6 +105,8 @@ fun StepScreen(
             userSettingsRepository = (LocalContext.current.applicationContext as KimonApplication).userSettingsRepository
         )
     ),
+    screenStyle: WellnessScreenStyle = WellnessScreenStyle.PIXEL_EXPRESSIVE,
+    onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -120,6 +123,25 @@ fun StepScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         viewModel.onPermissionResult(isGranted)
+    }
+
+    if (screenStyle == WellnessScreenStyle.HEALTH_MODULAR) {
+        StepHealthModularContent(
+            state = state,
+            selectedDate = selectedDate,
+            today = today,
+            locale = locale,
+            onOpenDrawer = onOpenDrawer,
+            onRequestPermission = {
+                stepPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+            },
+            onPreviousDay = { viewModel.previousDay() },
+            onNextDay = { viewModel.nextDay() },
+            onResetToToday = { viewModel.resetToToday() },
+            onSelectDay = { viewModel.selectDate(it) },
+            modifier = modifier
+        )
+        return
     }
 
     val steps = state.displayedSteps

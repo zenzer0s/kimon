@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.zenzeros.kimon.service.pomodoro.PomodoroSettingsProvider
 import com.zenzeros.kimon.ui.theme.AppTheme
+import com.zenzeros.kimon.ui.theme.WellnessScreenStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -50,6 +51,7 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         val CLOCK_STYLE = stringPreferencesKey("clock_style")
         val DIAL_TICK_ANIMATION = booleanPreferencesKey("dial_tick_animation")
         val WIDGET_STYLE = stringPreferencesKey("widget_style")
+        val WELLNESS_SCREEN_STYLE = stringPreferencesKey("wellness_screen_style")
 
         // Sleep Monitor
         val SLEEP_MONITORING_ENABLED = booleanPreferencesKey("sleep_monitoring_enabled")
@@ -232,6 +234,10 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         com.zenzeros.kimon.widget.WidgetStyle.fromId(prefs[PreferencesKeys.WIDGET_STYLE])
     }
 
+    val wellnessScreenStyle: Flow<WellnessScreenStyle> = context.dataStore.data.map { prefs ->
+        WellnessScreenStyle.fromId(prefs[PreferencesKeys.WELLNESS_SCREEN_STYLE])
+    }
+
     val stepCounterEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.STEP_COUNTER_ENABLED] ?: true
     }
@@ -266,6 +272,10 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
         com.zenzeros.kimon.widget.LastNightSleepWidgetProvider.updateAllWidgets(context)
         com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider.updateAllWidgets(context)
+    }
+
+    suspend fun setWellnessScreenStyle(style: WellnessScreenStyle) {
+        context.dataStore.edit { prefs -> prefs[PreferencesKeys.WELLNESS_SCREEN_STYLE] = style.id }
     }
 
     suspend fun setStepCounterEnabled(enabled: Boolean) {

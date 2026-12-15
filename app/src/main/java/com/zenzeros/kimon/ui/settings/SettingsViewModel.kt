@@ -46,6 +46,7 @@ data class SettingsUiState(
     val appTheme: AppTheme = AppTheme.Dynamic,
     val amoledBlack: Boolean = false,
     val widgetStyle: com.zenzeros.kimon.widget.WidgetStyle = com.zenzeros.kimon.widget.WidgetStyle.PIXEL_EXPRESSIVE,
+    val wellnessScreenStyle: com.zenzeros.kimon.ui.theme.WellnessScreenStyle = com.zenzeros.kimon.ui.theme.WellnessScreenStyle.PIXEL_EXPRESSIVE,
     val sleepMonitoringEnabled: Boolean = false,
     val sleepUsageFallbackEnabled: Boolean = true,
     val healthConnectSyncEnabled: Boolean = false,
@@ -104,6 +105,7 @@ class SettingsViewModel(
         val appTheme: AppTheme,
         val amoledBlack: Boolean,
         val widgetStyle: com.zenzeros.kimon.widget.WidgetStyle,
+        val wellnessScreenStyle: com.zenzeros.kimon.ui.theme.WellnessScreenStyle,
         val sleepMonitoring: Boolean,
         val sleepUsageFallback: Boolean,
         val healthConnect: Boolean,
@@ -163,9 +165,12 @@ class SettingsViewModel(
                 userSettingsRepository.appTheme,
                 userSettingsRepository.amoledBlack,
                 userSettingsRepository.sleepUsageFallbackEnabled,
-                userSettingsRepository.widgetStyle
-            ) { mode, appTheme, amoled, usageFallback, wStyle ->
-                Tuple5(mode, appTheme, amoled, usageFallback, wStyle)
+                combine(
+                    userSettingsRepository.widgetStyle,
+                    userSettingsRepository.wellnessScreenStyle
+                ) { wStyle, screenStyle -> wStyle to screenStyle }
+            ) { mode, appTheme, amoled, usageFallback, stylePair ->
+                Tuple5(mode, appTheme, amoled, usageFallback, stylePair)
             },
             combine(
                 userSettingsRepository.sleepMonitoringEnabled,
@@ -181,7 +186,8 @@ class SettingsViewModel(
                 themeMode = themeUsage.a,
                 appTheme = themeUsage.b,
                 amoledBlack = themeUsage.c,
-                widgetStyle = themeUsage.e,
+                widgetStyle = themeUsage.e.first,
+                wellnessScreenStyle = themeUsage.e.second,
                 sleepMonitoring = sleep,
                 sleepUsageFallback = themeUsage.d,
                 healthConnect = hc,
@@ -250,6 +256,7 @@ class SettingsViewModel(
             appTheme = appGroup.appTheme,
             amoledBlack = appGroup.amoledBlack,
             widgetStyle = appGroup.widgetStyle,
+            wellnessScreenStyle = appGroup.wellnessScreenStyle,
             sleepMonitoringEnabled = appGroup.sleepMonitoring,
             sleepUsageFallbackEnabled = appGroup.sleepUsageFallback,
             healthConnectSyncEnabled = appGroup.healthConnect,
@@ -300,6 +307,10 @@ class SettingsViewModel(
 
     fun setWidgetStyle(style: com.zenzeros.kimon.widget.WidgetStyle) = viewModelScope.launch {
         userSettingsRepository.setWidgetStyle(style)
+    }
+
+    fun setWellnessScreenStyle(style: com.zenzeros.kimon.ui.theme.WellnessScreenStyle) = viewModelScope.launch {
+        userSettingsRepository.setWellnessScreenStyle(style)
     }
 
     fun setWorkDuration(minutes: Int) = viewModelScope.launch {
