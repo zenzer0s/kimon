@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
 import com.zenzeros.kimon.data.repository.SleepRepository
 import com.zenzeros.kimon.data.repository.UserSettingsRepository
+import com.zenzeros.kimon.service.sleep.SleepFusionEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -76,9 +77,9 @@ class SleepViewModel(
         val startOfDay = targetDate.atStartOfDay(zone).toInstant().toEpochMilli()
         val endOfDay = targetDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
 
-        val daySessions = sessions.filter {
-            it.endTimeEpochMs in (startOfDay + 1)..endOfDay
-        }
+        val daySessions = SleepFusionEngine.filterEffectiveDaySessions(
+            sessions.filter { it.endTimeEpochMs in (startOfDay + 1)..endOfDay }
+        ) { it.source }
 
         val selectedDayLabel = if (selectedDate != null) {
             if (selectedDate == today) "TODAY"
@@ -116,9 +117,9 @@ class SleepViewModel(
             val d = today.minusDays(daysAgo.toLong())
             val dStart = d.atStartOfDay(zone).toInstant().toEpochMilli()
             val dEnd = d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            val mins = sessions
-                .filter { it.endTimeEpochMs in (dStart + 1)..dEnd }
-                .sumOf { it.durationMinutes }
+            val mins = SleepFusionEngine.filterEffectiveDaySessions(
+                sessions.filter { it.endTimeEpochMs in (dStart + 1)..dEnd }
+            ) { it.source }.sumOf { it.durationMinutes }
             SleepNightPoint(
                 date = d,
                 dayShortLabel = d.format(dayFmt),

@@ -245,7 +245,7 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
     }
 
     val stepLiveNotificationEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[PreferencesKeys.STEP_LIVE_NOTIFICATION_ENABLED] ?: false
+        prefs[PreferencesKeys.STEP_LIVE_NOTIFICATION_ENABLED] ?: true
     }
 
     val habitReminderEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->

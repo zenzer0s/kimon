@@ -59,7 +59,7 @@ data class SettingsUiState(
     val stepCounterEnabled: Boolean = true,
     val dailyStepGoal: Int = 8000,
     val stepGoalNotificationEnabled: Boolean = true,
-    val stepLiveNotificationEnabled: Boolean = false,
+    val stepLiveNotificationEnabled: Boolean = true,
     val habitReminderEnabled: Boolean = false,
     val habitReminderHour: Int = 20,
     val habitReminderMinute: Int = 0

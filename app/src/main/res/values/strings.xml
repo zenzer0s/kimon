@@ -300,8 +300,8 @@
     <string name="settings_section_step_sensor">Sensor &amp; Hardware</string>
     <string name="settings_step_sensor_title">Hardware Step Sensor</string>
     <string name="settings_step_sensor_desc">Dedicated low-power pedometer chip</string>
-    <string name="settings_step_sensor_desc_sync">Hardware DSP · Syncs every 30 min (0 MB idle RAM)</string>
-    <string name="settings_step_sensor_desc_live">Live background service active</string>
+    <string name="settings_step_sensor_desc_sync">Foreground-only sync (some Android devices block background reads)</string>
+    <string name="settings_step_sensor_desc_live">Hardware pedometer active · 5-min low-power batching</string>
     <string name="settings_step_info_title">On-Device &amp; Private</string>
     <string name="settings_step_info_desc">Steps are detected entirely on-device using your phone\'s dedicated low-power pedometer hardware sensor with zero battery drain, zero network usage, and complete privacy.</string>
 
@@ -367,7 +367,7 @@
     <string name="settings_bedtime_reminder_desc">Remind me to wind down before sleep</string>
     <string name="settings_bedtime_time">Reminder time</string>
     <string name="settings_step_live_notif">Live step notification</string>
-    <string name="settings_step_live_notif_desc">Persistent status-bar counter · Off uses 0 MB idle RAM with 30m sync</string>
+    <string name="settings_step_live_notif_desc">Keeps hardware pedometer active in background (recommended for accurate steps)</string>
     <string name="settings_step_goal_notif">Daily goal milestone</string>
     <string name="settings_step_goal_notif_desc">Notify once per day when you hit your step target</string>
     <string name="settings_habit_reminder_title">Habit Reminder</string>

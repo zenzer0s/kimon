@@ -86,7 +86,11 @@ class SleepRepository(
                 existingDurationMinutes = strongest.durationMinutes,
                 incomingSource = session.source,
                 incomingStatus = session.status,
-                incomingDurationMinutes = session.durationMinutes
+                incomingDurationMinutes = session.durationMinutes,
+                existingStartMs = strongest.startTimeEpochMs,
+                existingEndMs = strongest.endTimeEpochMs,
+                incomingStartMs = session.startTimeEpochMs,
+                incomingEndMs = session.endTimeEpochMs
             )
 
             if (!canReplace) {
@@ -133,6 +137,29 @@ class SleepRepository(
                     session.endTimeEpochMs
                 )
                 return existing?.id ?: -1L
+            }
+        }
+
+        // If an authoritative overnight session (>=3h) was saved, purge any non-overlapping weaker
+        // fallback rows (UsageStats / Classify) recorded for the same calendar wake date so a
+        // phantom early-evening idle stretch never corrupts the day's bedtime or duration.
+        if (savedId > 0L &&
+            SleepFusionEngine.isAuthoritativeSource(session.source) &&
+            session.durationMinutes >= 180L
+        ) {
+            val zone = ZoneId.systemDefault()
+            val wakeDate = runCatching { LocalDate.parse(session.dateString) }
+                .getOrElse { Instant.ofEpochMilli(session.endTimeEpochMs).atZone(zone).toLocalDate() }
+            val dayStart = wakeDate.atStartOfDay(zone).toInstant().toEpochMilli()
+            val dayEnd = wakeDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val staleFallbacks = sleepSessionDao.getSessionsEndingInRange(dayStart, dayEnd)
+                .filter { it.id != savedId && SleepFusionEngine.isLocalFallbackSource(it.source) }
+            if (staleFallbacks.isNotEmpty()) {
+                staleFallbacks.forEach { sleepSessionDao.deleteSession(it) }
+                Log.i(
+                    TAG,
+                    "Purged ${staleFallbacks.size} stale fallback session(s) superseded by ${session.source} on $wakeDate"
+                )
             }
         }
 
@@ -249,6 +276,27 @@ class SleepRepository(
 
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
+
+        // Auto-heal recent 7 days: if any day already has an authoritative >=3h overnight session
+        // (Google Sleep / Health Connect / Manual), purge leftover non-overlapping local fallback rows.
+        for (daysAgo in 0L..6L) {
+            val d = today.minusDays(daysAgo)
+            val dStart = d.atStartOfDay(zone).toInstant().toEpochMilli()
+            val dEnd = d.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val sessionsForDay = sleepSessionDao.getSessionsEndingInRange(dStart, dEnd)
+            val hasAuthoritativeMain = sessionsForDay.any {
+                SleepFusionEngine.isAuthoritativeSource(it.source) && it.durationMinutes >= 180L
+            }
+            if (hasAuthoritativeMain) {
+                val staleFallbacks = sessionsForDay.filter { SleepFusionEngine.isLocalFallbackSource(it.source) }
+                if (staleFallbacks.isNotEmpty()) {
+                    staleFallbacks.forEach { sleepSessionDao.deleteSession(it) }
+                    changes += staleFallbacks.size
+                    Log.i(TAG, "Auto-healed $d by purging ${staleFallbacks.size} stale fallback session(s)")
+                }
+            }
+        }
+
         val schedule = readScheduleWindow()
         val minProtectedPriority = SleepFusionEngine.sourcePriority(SleepFusionEngine.SOURCE_HEALTH_CONNECT)
         val minGooglePriority = SleepFusionEngine.sourcePriority(SleepFusionEngine.SOURCE_GOOGLE_API)

@@ -183,6 +183,10 @@ class StepCounterManager(
             if (delta in 1..100_000) {
                 todayStepsCount += delta.toInt()
             }
+        } else if (isNewDay && lastRaw > 0L && rawSteps in 1..100_000 && rawSteps < lastRaw) {
+            // Device rebooted after midnight before the first step read of the day:
+            // rawSteps reflects steps accumulated since today's boot.
+            todayStepsCount = rawSteps.toInt()
         }
 
         prefs.edit()

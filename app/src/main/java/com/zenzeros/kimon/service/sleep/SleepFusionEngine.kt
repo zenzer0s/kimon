@@ -82,6 +82,44 @@ object SleepFusionEngine {
         else -> 50
     }
 
+    fun isAuthoritativeSource(source: String): Boolean =
+        sourcePriority(source) >= sourcePriority(SOURCE_GOOGLE_API)
+
+    fun isLocalFallbackSource(source: String): Boolean =
+        source == SOURCE_USAGE_FALLBACK || source == SOURCE_CLASSIFY_RECONSTRUCTED
+
+    /**
+     * Prevents weaker local fallback sessions (e.g., an evening screen-off idle stretch ending
+     * after midnight) from being merged onto an authoritative overnight session (Google Sleep,
+     * Health Connect, or Manual) recorded for the same calendar wake date.
+     */
+    fun <T> filterEffectiveDaySessions(
+        daySessions: List<T>,
+        sourceOf: (T) -> String
+    ): List<T> {
+        if (daySessions.size <= 1) return daySessions
+        val hasAuthoritative = daySessions.any { isAuthoritativeSource(sourceOf(it)) }
+        if (!hasAuthoritative) return daySessions
+        val filtered = daySessions.filterNot { isLocalFallbackSource(sourceOf(it)) }
+        return filtered.ifEmpty { daySessions }
+    }
+
+    private fun isPrematureNightFallback(
+        endMs: Long,
+        durationMinutes: Long,
+        nowMs: Long,
+        targetWakeDate: LocalDate,
+        zone: ZoneId
+    ): Boolean {
+        val nowLocal = Instant.ofEpochMilli(nowMs).atZone(zone)
+        if (nowLocal.toLocalDate() != targetWakeDate || nowLocal.hour >= 5) return false
+        val endLocal = Instant.ofEpochMilli(endMs).atZone(zone)
+        val endMinutesOfDay = endLocal.hour * 60 + endLocal.minute
+        return endLocal.toLocalDate() == targetWakeDate &&
+            endMinutesOfDay < 4 * 60 + 30 &&
+            durationMinutes < 300L
+    }
+
     fun formatSourceLabel(source: String): String = when (source) {
         SOURCE_MANUAL -> "Manual"
         SOURCE_HEALTH_CONNECT -> "Health Connect"
@@ -102,7 +140,11 @@ object SleepFusionEngine {
         existingDurationMinutes: Long,
         incomingSource: String,
         incomingStatus: Int,
-        incomingDurationMinutes: Long
+        incomingDurationMinutes: Long,
+        existingStartMs: Long = 0L,
+        existingEndMs: Long = 0L,
+        incomingStartMs: Long = 0L,
+        incomingEndMs: Long = 0L
     ): Boolean {
         val existingPrio = sourcePriority(existingSource)
         val incomingPrio = sourcePriority(incomingSource)
@@ -112,11 +154,18 @@ object SleepFusionEngine {
         if (incomingPrio > existingPrio) return true
         if (incomingPrio < existingPrio) return false
 
-        // Equal priority: upgrade missing-data segment with confirmed segment, or extend a session
-        // when post-segment signals show the user stayed asleep or went back to sleep.
+        // Equal priority: upgrade missing-data segment with confirmed segment, extend a session
+        // when post-segment signals show the user stayed asleep, or refine fallback boundaries.
         if (incomingStatus < existingStatus) return true
         if ((incomingSource == SOURCE_USAGE_FALLBACK || incomingSource == SOURCE_GOOGLE_FUSED) &&
             incomingDurationMinutes > existingDurationMinutes + 15L
+        ) {
+            return true
+        }
+        if (incomingSource == SOURCE_USAGE_FALLBACK &&
+            existingStartMs > 0L && incomingStartMs > 0L &&
+            (abs(incomingStartMs - existingStartMs) >= 15L * MINUTE_MS ||
+                abs(incomingEndMs - existingEndMs) >= 15L * MINUTE_MS)
         ) {
             return true
         }
@@ -220,10 +269,10 @@ object SleepFusionEngine {
         var boundariesRefined = false
 
         if (sortedScreen.isNotEmpty()) {
-            // Trim bedtime: find the last user-driven SCREEN_OFF within [-35m, +45m] of rawStartMs
+            // Trim bedtime: find the last user-driven SCREEN_OFF within [-35m, +75m] of rawStartMs
             // that transitions into sustained screen-off (at least 15m, ignoring passive notification flashes).
             val startWindowMin = rawStartMs - 35L * MINUTE_MS
-            val startWindowMax = rawStartMs + 45L * MINUTE_MS
+            val startWindowMax = rawStartMs + 75L * MINUTE_MS
             val offCandidates = sortedScreen.filter {
                 it.type == ScreenEventType.SCREEN_OFF && it.timestampMs in startWindowMin..startWindowMax
             }
@@ -236,9 +285,10 @@ object SleepFusionEngine {
             if (bestOff != null && bestOff.timestampMs < endMs - MIN_SEGMENT_MINUTES * MINUTE_MS) {
                 val hadExplicitUserInteraction = hadExplicitUnlockOrActivityInSession(sortedScreen, bestOff)
                 // Moving bedtime forward past Google's estimate requires confirmed unlock/app activity
-                // so a passive notification screen wake can never push bedtime later.
+                // AND no sustained deep dark sleep already established before that check.
                 val canSnap = if (bestOff.timestampMs > rawStartMs) {
-                    hadExplicitUserInteraction
+                    hadExplicitUserInteraction &&
+                        !hasSustainedDeepSleepInRange(classifySamples, rawStartMs, bestOff.timestampMs)
                 } else {
                     hadExplicitUserInteraction || abs(bestOff.timestampMs - rawStartMs) <= 20L * MINUTE_MS
                 }
@@ -469,7 +519,8 @@ object SleepFusionEngine {
                 dur in MIN_SLEEP_MINUTES..MAX_SLEEP_MINUTES &&
                     end > wakeDateStartMs &&
                     overlap >= 90L &&
-                    (nowMs - end) >= 15L * MINUTE_MS
+                    (nowMs - end) >= 15L * MINUTE_MS &&
+                    !isPrematureNightFallback(end, dur, nowMs, targetWakeDate, zone)
             }
             .maxByOrNull { it.last().timestampMs - it.first().timestampMs }
             ?: return null
@@ -593,8 +644,18 @@ object SleepFusionEngine {
                     (it.type == ScreenEventType.USER_UNLOCK || it.type == ScreenEventType.ACTIVITY_ACTIVE)
             }
 
+            // Guard against falsely merging a short pre-bedtime idle period (<90m) across an
+            // explicit phone unlock / app launch (e.g. checking messages or setting an alarm right
+            // before actually going to sleep) into the main overnight sleep stretch.
+            val isShortPreSleepBeforeUnlock = gapHadUnlock &&
+                prev.intervals.size == 1 &&
+                prev.asleepMinutes < 90L &&
+                interval.durationMinutes >= 150L &&
+                !hasSustainedDeepSleepInRange(classifySamples, prev.startMs, prev.endMs)
+
             val canBridge = when {
                 gapMs < 0L -> false
+                isShortPreSleepBeforeUnlock -> false
                 // Very brief glance / notification wake (<= 3 min) is always bridged
                 gapMs <= 3L * MINUTE_MS -> true
                 // Brief check without sustained phone use (<= 15 min) when both sides are real rest
@@ -642,17 +703,47 @@ object SleepFusionEngine {
                 asleepMins in MIN_SLEEP_MINUTES..MAX_SLEEP_MINUTES &&
                     cluster.endMs > wakeDateStartMs &&
                     overlap >= 90L &&
-                    isCompleted
+                    isCompleted &&
+                    !isPrematureNightFallback(cluster.endMs, asleepMins, nowMs, targetWakeDate, zone)
             }
             .maxByOrNull { it.asleepMinutes }
             ?: return null
 
-        val inRangeSamples = classifySamples.filter { it.timestampMs in best.startMs..best.endMs }
+        // Trim leading awake time inside the detected window if SleepClassifyEvent samples show
+        // the user put the phone down while still awake before actual sleep onset.
+        var finalStartMs = best.startMs
+        val leadingClassify = classifySamples
+            .filter { it.timestampMs in best.startMs..(best.startMs + 60L * MINUTE_MS) }
+            .sortedBy { it.timestampMs }
+        if (leadingClassify.size >= 3) {
+            val firstSample = leadingClassify.first()
+            if (firstSample.confidence < 55 || firstSample.motion >= 4) {
+                var onsetMs: Long? = null
+                for (i in 0 until leadingClassify.size - 1) {
+                    val a = leadingClassify[i]
+                    val b = leadingClassify[i + 1]
+                    if (a.confidence >= 65 && a.motion <= 2 && b.confidence >= 65 && b.motion <= 2) {
+                        onsetMs = a.timestampMs
+                        break
+                    }
+                }
+                if (onsetMs != null &&
+                    onsetMs > finalStartMs + 10L * MINUTE_MS &&
+                    best.endMs - onsetMs >= MIN_SLEEP_MINUTES * MINUTE_MS
+                ) {
+                    finalStartMs = onsetMs
+                }
+            }
+        }
+
+        val inRangeSamples = classifySamples.filter { it.timestampMs in finalStartMs..best.endMs }
         val awakeMinutes = (best.awakeMs / MINUTE_MS).coerceAtLeast(0L)
+        val trimmedAsleepMinutes = ((((best.endMs - finalStartMs) - best.awakeMs) / MINUTE_MS))
+            .coerceAtLeast(MIN_SLEEP_MINUTES)
         val qualityScore = computeQualityScore(
-            durationMinutes = best.asleepMinutes,
+            durationMinutes = trimmedAsleepMinutes,
             schedule = schedule,
-            startTimeMs = best.startMs,
+            startTimeMs = finalStartMs,
             endTimeMs = best.endMs,
             awakeMinutes = awakeMinutes,
             interruptionCount = best.interruptionCount,
@@ -674,9 +765,9 @@ object SleepFusionEngine {
         }.joinToString(" · ")
 
         return DetectedSleepCandidate(
-            startTimeEpochMs = best.startMs,
+            startTimeEpochMs = finalStartMs,
             endTimeEpochMs = best.endMs,
-            durationMinutes = best.asleepMinutes,
+            durationMinutes = trimmedAsleepMinutes,
             awakeMinutes = awakeMinutes,
             interruptionCount = best.interruptionCount,
             qualityScore = qualityScore,
@@ -698,25 +789,34 @@ object SleepFusionEngine {
         var newStartMs = currentStartMs
         var newEndMs = currentEndMs
 
-        // 1. Backward bedtime healing: recover unbroken dark/still deep sleep immediately before
-        // currentStartMs when zero unlock/app activity happened between them (e.g., passive screen wake).
-        val preWindowStart = currentStartMs - 60L * MINUTE_MS
+        // 1. Backward bedtime healing: recover deep dark/still sleep immediately before
+        // currentStartMs (tolerating a brief <=15m dark rollover right at the boundary) when
+        // zero unlock/app activity happened between them.
+        val preWindowStart = currentStartMs - 90L * MINUTE_MS
         val preSamples = sortedClassify.filter { it.timestampMs in preWindowStart..currentStartMs }
         if (preSamples.isNotEmpty()) {
             var tailStart = currentStartMs
             var cursorMs = currentStartMs
+            var deepCount = 0
+            var skippedRollovers = 0
             for (sample in preSamples.asReversed()) {
                 val gapMs = cursorMs - sample.timestampMs
-                if (gapMs > 15L * MINUTE_MS) break
-                if (sample.confidence >= 80 && sample.light <= 1 && sample.motion <= 2) {
+                if (gapMs > 18L * MINUTE_MS) break
+                val isDeepDark = sample.confidence >= 80 && sample.light <= 1 && sample.motion <= 2
+                if (isDeepDark) {
                     tailStart = sample.timestampMs
                     cursorMs = sample.timestampMs
+                    deepCount += 1
+                } else if (deepCount == 0 && skippedRollovers < 2 && sample.light <= 1) {
+                    // Allow bridging a brief 1-2 sample dark rollover right before GMS segment start
+                    cursorMs = sample.timestampMs
+                    skippedRollovers += 1
                 } else {
                     break
                 }
             }
             val recoveredMin = (currentStartMs - tailStart) / MINUTE_MS
-            if (recoveredMin >= 20L) {
+            if (recoveredMin >= 20L && deepCount >= 3) {
                 val hadUserActivityInRecovered = sortedScreen.any {
                     it.timestampMs in tailStart..currentStartMs &&
                         (it.type == ScreenEventType.USER_UNLOCK || it.type == ScreenEventType.ACTIVITY_ACTIVE)
@@ -727,7 +827,7 @@ object SleepFusionEngine {
             }
         }
 
-        // 2. Forward wake extension: recover continued dark sleep or split morning sleep after
+        // 2. Forward wake extension: recover continued dark or dim-sunrise sleep after
         // Google Sleep API terminated prematurely.
         val wakeDate = Instant.ofEpochMilli(currentEndMs).atZone(zone).toLocalDate()
         val wakeDayCapMs = wakeDate.atTime(14, 0).atZone(zone).toInstant().toEpochMilli()
@@ -741,8 +841,10 @@ object SleepFusionEngine {
         if (extensionLimitMs > currentEndMs + 25L * MINUTE_MS) {
             val postDarkAsleep = sortedClassify.filter {
                 it.timestampMs in (currentEndMs + 1L)..extensionLimitMs &&
-                    it.confidence >= 72 &&
-                    it.light <= 2
+                    (
+                        (it.confidence >= 72 && it.light <= 2) ||
+                            (it.confidence >= 75 && it.motion <= 2 && it.light <= 3)
+                        )
             }
             val postClusters = mutableListOf<MutableList<ClassifySample>>()
             for (sample in postDarkAsleep) {
@@ -766,6 +868,7 @@ object SleepFusionEngine {
                 val cDurMin = (cEnd - cStart) / MINUTE_MS
                 val avgConf = cluster.map { it.confidence }.average()
                 val avgLight = cluster.map { it.light }.average()
+                val avgMotion = cluster.map { it.motion }.average()
 
                 // Daytime bright-light guard: if ambient light jumped bright (>=4) during the gap,
                 // the user woke up into daylight — stop extending.
@@ -778,13 +881,16 @@ object SleepFusionEngine {
                 val totalSpanMin = (cEnd - newStartMs) / MINUTE_MS
                 if (totalSpanMin > MAX_SLEEP_MINUTES) break
 
+                val isDarkOrDimSunrise = avgLight <= 1.8 ||
+                    (avgLight <= 3.0 && avgConf >= 80.0 && avgMotion <= 2.0)
+
                 val isSeamlessContinuation =
                     gapMs <= 45L * MINUTE_MS &&
                         gapUnlockedMs <= 10L * MINUTE_MS &&
                         cluster.size >= 4 &&
                         cDurMin >= 25L &&
                         avgConf >= 78.0 &&
-                        avgLight <= 1.8
+                        isDarkOrDimSunrise
 
                 val isSplitMorningSleep =
                     gapMs <= 120L * MINUTE_MS &&
@@ -792,7 +898,7 @@ object SleepFusionEngine {
                         cluster.size >= 8 &&
                         cDurMin >= 60L &&
                         avgConf >= 78.0 &&
-                        avgLight <= 1.8 &&
+                        isDarkOrDimSunrise &&
                         longestLockedStretchMinutes(sortedScreen, cStart, cEnd) >= 45L
 
                 val isTrailingSnoozeBlock =
@@ -831,6 +937,23 @@ object SleepFusionEngine {
         } else {
             null
         }
+    }
+
+    private fun hasSustainedDeepSleepInRange(
+        classifySamples: List<ClassifySample>,
+        startMs: Long,
+        endMs: Long
+    ): Boolean {
+        if (endMs <= startMs || classifySamples.isEmpty()) return false
+        val inRange = classifySamples
+            .filter { it.timestampMs in startMs..endMs }
+            .sortedBy { it.timestampMs }
+        if (inRange.size < 5) return false
+        val earlyAwake = inRange.take(2).any { it.confidence < 55 || it.motion >= 4 }
+        if (earlyAwake) return false
+        val deepSamples = inRange.filter { it.confidence >= 80 && it.motion <= 2 && it.light <= 1 }
+        if (deepSamples.size < 5) return false
+        return (deepSamples.last().timestampMs - deepSamples.first().timestampMs) >= 35L * MINUTE_MS
     }
 
     private fun wasUserScreenSession(

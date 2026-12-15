@@ -463,4 +463,149 @@ class SleepFusionEngineTest {
         )
         assertNull(manualAttempt)
     }
+
+    @Test
+    fun detectFromScreenEvents_doesNotBridgePreBedtimeStretchAcrossExplicitAppUnlock() {
+        // Reproduces 2026-12-14 -> 2026-12-15: user locked phone at 23:35 while still awake,
+        // unlocked at 00:44 (31s Telegram + Clock alarm setup), then slept until 07:28.
+        val nightBefore = LocalDate.of(2026, 12, 14)
+        val wakeDate = LocalDate.of(2026, 12, 15)
+        val screenEvents = listOf(
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 23, 35, 20), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 23, 35, 23), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 23, 35, 26), SleepFusionEngine.ScreenEventType.ACTIVITY_ACTIVE),
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 23, 35, 47), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Explicit unlock + Telegram/Clock at 00:44 before actually going to sleep
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 0, 44, 1), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 0, 44, 4), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 0, 44, 8), SleepFusionEngine.ScreenEventType.ACTIVITY_ACTIVE),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 0, 44, 32), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Lockscreen-only alarms at 04:30, 04:35, 04:40 (no unlock)
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 4, 30, 0), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 4, 30, 28), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Real wake at 07:28:23
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 7, 28, 23), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 7, 29, 3), SleepFusionEngine.ScreenEventType.USER_UNLOCK)
+        )
+        val classifySamples = listOf(
+            SleepFusionEngine.ClassifySample(ms(nightBefore, 23, 35, 0), confidence = 33, motion = 5, light = 3),
+            SleepFusionEngine.ClassifySample(ms(nightBefore, 23, 41, 0), confidence = 51, motion = 3, light = 1),
+            SleepFusionEngine.ClassifySample(ms(nightBefore, 23, 47, 0), confidence = 10, motion = 5, light = 1),
+            SleepFusionEngine.ClassifySample(ms(nightBefore, 23, 53, 0), confidence = 87, motion = 1, light = 1),
+            SleepFusionEngine.ClassifySample(ms(nightBefore, 23, 59, 0), confidence = 82, motion = 1, light = 1),
+            SleepFusionEngine.ClassifySample(ms(wakeDate, 0, 5, 0), confidence = 95, motion = 1, light = 1)
+        )
+
+        val candidate = SleepFusionEngine.detectFromScreenEvents(
+            targetWakeDate = wakeDate,
+            screenEvents = screenEvents,
+            classifySamples = classifySamples,
+            schedule = defaultSchedule,
+            nowMs = ms(wakeDate, 10, 0, 0),
+            zone = zone
+        )
+
+        assertNotNull(candidate)
+        assertEquals(ms(wakeDate, 0, 44, 32), candidate!!.startTimeEpochMs)
+        assertEquals(ms(wakeDate, 7, 28, 23), candidate.endTimeEpochMs)
+    }
+
+    @Test
+    fun extendSessionWithSignals_healsBedtimeAcrossDarkRolloverAndExtendsDimSunriseSleep() {
+        // Reproduces 2026-12-14: deep dark sleep started at 00:56, single dark rollover at 01:27
+        // before GMS start (01:28), and morning sleep continued 06:44 -> 07:44 in dim sunrise (light=3, conf=92, mot=1).
+        val wakeDate = LocalDate.of(2026, 12, 14)
+        val samples = mutableListOf<SleepFusionEngine.ClassifySample>()
+        // 00:56 -> 01:20 deep dark sleep before rollover
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 0, 56, 0), confidence = 82, motion = 1, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 1, 2, 0), confidence = 94, motion = 1, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 1, 8, 0), confidence = 95, motion = 1, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 1, 14, 0), confidence = 95, motion = 1, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 1, 20, 0), confidence = 95, motion = 1, light = 1))
+        // 01:27 single dark rollover right before GMS start 01:28
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 1, 27, 0), confidence = 37, motion = 6, light = 1))
+        // 01:39 -> 06:02 main GMS sleep
+        var t = ms(wakeDate, 1, 39, 0)
+        while (t <= ms(wakeDate, 6, 2, 0)) {
+            samples.add(SleepFusionEngine.ClassifySample(t, confidence = 92, motion = 1, light = 1))
+            t += 6L * 60_000L
+        }
+        // 06:14 -> 06:20 brief stir
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 6, 14, 0), confidence = 31, motion = 6, light = 2))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 6, 20, 0), confidence = 42, motion = 1, light = 2))
+        // 06:44 -> 07:44 continued dim-sunrise sleep (light=3, mot=1, conf=81..92)
+        t = ms(wakeDate, 6, 44, 0)
+        while (t <= ms(wakeDate, 7, 44, 0)) {
+            samples.add(SleepFusionEngine.ClassifySample(t, confidence = 90, motion = 1, light = 3))
+            t += 6L * 60_000L
+        }
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 8, 6, 0), confidence = 1, motion = 6, light = 6))
+
+        val extended = SleepFusionEngine.extendSessionWithSignals(
+            existingStartMs = ms(wakeDate, 1, 28, 0),
+            existingEndMs = ms(wakeDate, 6, 4, 0),
+            existingDurationMinutes = 263L,
+            existingStatus = 0,
+            existingSource = SleepFusionEngine.SOURCE_GOOGLE_FUSED,
+            screenEvents = emptyList(),
+            classifySamples = samples,
+            schedule = defaultSchedule,
+            nowMs = ms(wakeDate, 9, 0, 0),
+            zone = zone
+        )
+
+        assertNotNull(extended)
+        assertEquals(ms(wakeDate, 0, 56, 0), extended!!.startTimeEpochMs)
+        assertEquals(ms(wakeDate, 7, 44, 0), extended.endTimeEpochMs)
+        assertTrue("Expected ~375-400m asleep, got ${extended.durationMinutes}", extended.durationMinutes in 360L..410L)
+    }
+
+    @Test
+    fun detectFromScreenEvents_defersPrematureNightFallbackWhenNightOwlOpensAppBeforeBed() {
+        // Reproduces Xiaomi aliothin Dec 14-15 trace: user's phone sat idle in chunks from 21:58 -> 01:27,
+        // then user unlocked at 01:27 and actively used the phone until 02:23 before going to sleep.
+        // Opening Kimon at 02:22:46 AM must NOT prematurely stamp 21:58 -> 01:27 as Dec 15's sleep.
+        val nightBefore = LocalDate.of(2026, 12, 14)
+        val wakeDate = LocalDate.of(2026, 12, 15)
+
+        val screenEvents = listOf(
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 21, 58, 24), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 23, 0, 14), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 23, 0, 14), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 23, 0, 22), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 23, 56, 43), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 23, 56, 53), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 0, 19, 53), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 0, 20, 50), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 1, 27, 16), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 1, 27, 17), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 2, 22, 46), SleepFusionEngine.ScreenEventType.ACTIVITY_ACTIVE)
+        )
+
+        val candidate = SleepFusionEngine.detectFromScreenEvents(
+            targetWakeDate = wakeDate,
+            screenEvents = screenEvents,
+            classifySamples = emptyList(),
+            schedule = defaultSchedule,
+            nowMs = ms(wakeDate, 2, 22, 46),
+            zone = zone
+        )
+
+        assertNull("Should defer short pre-dawn fallback while night owl is still awake at 02:22 AM", candidate)
+    }
+
+    @Test
+    fun filterEffectiveDaySessions_excludesPhantomFallbackWhenAuthoritativeSleepExists() {
+        data class StubSession(val id: Long, val source: String, val startHour: Int, val endHour: Int)
+        val daySessions = listOf(
+            StubSession(id = 4, source = SleepFusionEngine.SOURCE_USAGE_FALLBACK, startHour = 21, endHour = 1),
+            StubSession(id = 5, source = SleepFusionEngine.SOURCE_GOOGLE_FUSED, startHour = 2, endHour = 10)
+        )
+
+        val effective = SleepFusionEngine.filterEffectiveDaySessions(daySessions) { it.source }
+
+        assertEquals(1, effective.size)
+        assertEquals(5L, effective.first().id)
+        assertEquals(SleepFusionEngine.SOURCE_GOOGLE_FUSED, effective.first().source)
+    }
 }
