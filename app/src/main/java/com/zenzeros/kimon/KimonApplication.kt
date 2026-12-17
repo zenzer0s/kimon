@@ -29,7 +29,7 @@ class KimonApplication : Application() {
     val sessionRepository by lazy { SessionRepository(database.focusSessionDao(), this) }
     val tagRepository by lazy { TagRepository(database.tagDao()) }
     val taskRepository by lazy { TaskRepository(database.taskDao()) }
-    val habitRepository by lazy { HabitRepository(database.habitDao()) }
+    val habitRepository by lazy { HabitRepository(database.habitDao(), this) }
     val userSettingsRepository by lazy { UserSettingsRepository(this) }
 
     val sleepMonitorManager by lazy { com.zenzeros.kimon.service.sleep.SleepMonitorManager(this, applicationScope) }
@@ -102,6 +102,11 @@ class KimonApplication : Application() {
                         userSettingsRepository.habitReminderMinute.first()
                     )
                 }
+            } catch (_: Exception) {}
+
+            try {
+                val activeHabits = habitRepository.activeHabits.first()
+                HabitReminderScheduler.rescheduleAllHabits(this@KimonApplication, activeHabits)
             } catch (_: Exception) {}
 
             try {

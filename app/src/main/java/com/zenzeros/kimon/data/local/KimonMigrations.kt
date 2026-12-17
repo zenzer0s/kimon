@@ -50,5 +50,10 @@ object KimonMigrations {
         )
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+    private val MIGRATION_9_10 = Migration(9, 10) { db ->
+        db.execSQL("ALTER TABLE `habits` ADD COLUMN `reminderHour` INTEGER DEFAULT NULL")
+        db.execSQL("ALTER TABLE `habits` ADD COLUMN `reminderMinute` INTEGER DEFAULT NULL")
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
 }

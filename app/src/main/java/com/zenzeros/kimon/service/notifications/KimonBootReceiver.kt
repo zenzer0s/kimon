@@ -70,7 +70,7 @@ class KimonBootReceiver : BroadcastReceiver() {
                     )
                 }
 
-                // 3. Reschedule Daily Habit Reminder
+                // 3. Reschedule Daily Habit Reminder & per-habit reminders
                 if (settings.habitReminderEnabled.first()) {
                     HabitReminderScheduler.schedule(
                         appContext,
@@ -78,6 +78,8 @@ class KimonBootReceiver : BroadcastReceiver() {
                         settings.habitReminderMinute.first()
                     )
                 }
+                val activeHabits = appContext.habitRepository.activeHabits.first()
+                HabitReminderScheduler.rescheduleAllHabits(appContext, activeHabits)
             } catch (e: Exception) {
                 Log.e(TAG, "Error handling $action", e)
             } finally {

@@ -55,6 +55,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import android.text.format.DateFormat
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
@@ -305,11 +307,12 @@ fun HabitTodayScreen(
     if (isAddingHabit || editingHabit != null) {
         AddEditHabitBottomSheet(
             editingHabit = editingHabit,
+            screenStyle = screenStyle,
             onDismiss = {
                 editingHabit = null
                 onDismissAddHabit()
             },
-            onSave = { title, iconName, targetCount, unit, scheduleMask ->
+            onSave = { title, iconName, targetCount, unit, scheduleMask, reminderHour, reminderMinute ->
                 val current = editingHabit
                 if (current != null) {
                     viewModel.updateHabit(
@@ -318,7 +321,9 @@ fun HabitTodayScreen(
                             iconName = iconName,
                             targetCount = targetCount,
                             unit = unit,
-                            scheduleDaysMask = scheduleMask
+                            scheduleDaysMask = scheduleMask,
+                            reminderHour = reminderHour,
+                            reminderMinute = reminderMinute
                         )
                     )
                 } else {
@@ -327,7 +332,9 @@ fun HabitTodayScreen(
                         iconName = iconName,
                         targetCount = targetCount,
                         unit = unit,
-                        scheduleDaysMask = scheduleMask
+                        scheduleDaysMask = scheduleMask,
+                        reminderHour = reminderHour,
+                        reminderMinute = reminderMinute
                     )
                 }
                 editingHabit = null
@@ -758,6 +765,12 @@ private fun HabitRowCard(
         MaterialTheme.colorScheme.onPrimary
     }
 
+    val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
+    val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+    val reminderLabel = remember(item.habit.reminderHour, item.habit.reminderMinute, is24Hour, locale) {
+        item.habit.formattedReminderTime(is24Hour, locale)
+    }
     val subtitleText = buildString {
         if (isQuantified) {
             append("${item.completedCount} / ${item.targetCount}")
@@ -767,6 +780,10 @@ private fun HabitRowCard(
             }
         } else {
             append(HabitStatsCalculator.formatScheduleSummary(item.habit.scheduleDaysMask))
+        }
+        if (reminderLabel != null) {
+            append(" · ")
+            append(reminderLabel)
         }
         if (!item.isScheduledToday) {
             append(" · Off today")

@@ -107,7 +107,9 @@ class BackupRepository(
                 scheduleDaysMask = entity.scheduleDaysMask,
                 isArchived = entity.isArchived,
                 displayOrder = entity.displayOrder,
-                createdAtEpochMs = entity.createdAtEpochMs
+                createdAtEpochMs = entity.createdAtEpochMs,
+                reminderHour = entity.reminderHour,
+                reminderMinute = entity.reminderMinute
             )
         }
 
@@ -331,7 +333,9 @@ class BackupRepository(
                             scheduleDaysMask = if (h.scheduleDaysMask == 0) HabitEntity.ALL_DAYS_MASK else h.scheduleDaysMask,
                             isArchived = h.isArchived,
                             displayOrder = h.displayOrder,
-                            createdAtEpochMs = if (h.createdAtEpochMs > 0) h.createdAtEpochMs else System.currentTimeMillis()
+                            createdAtEpochMs = if (h.createdAtEpochMs > 0) h.createdAtEpochMs else System.currentTimeMillis(),
+                            reminderHour = h.reminderHour?.coerceIn(0, 23),
+                            reminderMinute = h.reminderMinute?.coerceIn(0, 59)
                         )
                     }
                     database.habitDao().insertHabits(habitsToInsert)
@@ -356,7 +360,9 @@ class BackupRepository(
                                 scheduleDaysMask = if (h.scheduleDaysMask == 0) HabitEntity.ALL_DAYS_MASK else h.scheduleDaysMask,
                                 isArchived = h.isArchived,
                                 displayOrder = h.displayOrder,
-                                createdAtEpochMs = if (h.createdAtEpochMs > 0) h.createdAtEpochMs else System.currentTimeMillis()
+                                createdAtEpochMs = if (h.createdAtEpochMs > 0) h.createdAtEpochMs else System.currentTimeMillis(),
+                                reminderHour = h.reminderHour?.coerceIn(0, 23),
+                                reminderMinute = h.reminderMinute?.coerceIn(0, 59)
                             )
                         )
                         if (h.id > 0) habitIdMap[h.id] = newId
@@ -417,6 +423,10 @@ class BackupRepository(
                 userSettingsRepository.setDailyStepGoal(s.dailyStepGoal)
             }
 
+            com.zenzeros.kimon.service.habit.HabitReminderScheduler.rescheduleAllHabits(
+                context,
+                database.habitDao().getAllHabitsList()
+            )
             com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider.updateAllWidgets(context)
             com.zenzeros.kimon.widget.LastNightSleepWidgetProvider.updateAllWidgets(context)
             com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
@@ -461,6 +471,7 @@ class BackupRepository(
 
     suspend fun clearAllData(): Result<Unit> = withContext(Dispatchers.IO) {
         try {
+            val existingHabits = database.habitDao().getAllHabitsList()
             database.withTransaction {
                 database.focusSessionDao().deleteAllSessions()
                 database.taskDao().deleteAllTasks()
@@ -475,8 +486,13 @@ class BackupRepository(
             com.zenzeros.kimon.service.step.StepSyncScheduler.cancel(context)
             com.zenzeros.kimon.service.sleep.SleepReminderScheduler.cancel(context)
             com.zenzeros.kimon.service.habit.HabitReminderScheduler.cancel(context)
+            com.zenzeros.kimon.service.habit.HabitReminderScheduler.cancelAllHabits(context, existingHabits)
             stepCounterManager?.resetLocalTodayState()
             (context.applicationContext as? com.zenzeros.kimon.KimonApplication)?.sleepMonitorManager?.stopSleepMonitoring()
+            com.zenzeros.kimon.service.habit.HabitReminderScheduler.rescheduleAllHabits(
+                context,
+                database.habitDao().getAllHabitsList()
+            )
             com.zenzeros.kimon.widget.FocusHeatmapWidgetProvider.updateAllWidgets(context)
             com.zenzeros.kimon.widget.LastNightSleepWidgetProvider.updateAllWidgets(context)
             com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)

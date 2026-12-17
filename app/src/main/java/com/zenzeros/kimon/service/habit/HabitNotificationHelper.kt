@@ -71,6 +71,65 @@ object HabitNotificationHelper {
         }
     }
 
+    fun sendSingleHabitReminderNotification(context: Context, habit: HabitEntity) {
+        if (!KimonNotificationChannels.hasNotificationPermission(context)) return
+
+        KimonNotificationChannels.registerAll(context)
+
+        val notifId = KimonNotificationChannels.perHabitNotificationId(habit.id)
+        val contentIntent = KimonNotificationChannels.createDeepLinkPendingIntent(
+            context = context,
+            destination = KimonNotificationChannels.DEST_HABITS,
+            requestCode = notifId
+        )
+
+        val bodyText = if (habit.targetCount > 1) {
+            val unitSuffix = if (habit.unit.isNotBlank()) " ${habit.unit}" else ""
+            "Daily goal: ${habit.targetCount}$unitSuffix — tap to log progress."
+        } else {
+            "Time for your habit — keep your streak going."
+        }
+
+        val doneIntent = Intent(context, HabitReminderReceiver::class.java).apply {
+            action = HabitReminderReceiver.ACTION_COMPLETE_HABIT
+            data = android.net.Uri.parse("kimon://habit_complete/${habit.id}")
+            putExtra(HabitReminderReceiver.EXTRA_HABIT_ID, habit.id)
+        }
+        val donePendingIntent = PendingIntent.getBroadcast(
+            context,
+            KimonNotificationChannels.perHabitCompleteRequestCode(habit.id),
+            doneIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val builder = NotificationCompat.Builder(context, KimonNotificationChannels.CHANNEL_HABIT_REMINDER)
+            .setSmallIcon(R.drawable.ic_streak)
+            .setContentTitle(habit.title)
+            .setContentText(bodyText)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .addAction(
+                R.drawable.ic_check,
+                context.getString(R.string.notif_habit_action_done),
+                donePendingIntent
+            )
+
+        try {
+            NotificationManagerCompat.from(context).notify(notifId, builder.build())
+        } catch (_: SecurityException) {
+            // Permission revoked
+        }
+    }
+
+    fun cancelSingleHabitNotification(context: Context, habitId: Long) {
+        if (habitId <= 0L) return
+        try {
+            NotificationManagerCompat.from(context).cancel(KimonNotificationChannels.perHabitNotificationId(habitId))
+        } catch (_: Exception) {}
+    }
+
     fun cancelReminderNotification(context: Context) {
         try {
             NotificationManagerCompat.from(context).cancel(KimonNotificationChannels.NOTIF_HABIT_REMINDER)

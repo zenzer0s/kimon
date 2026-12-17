@@ -115,7 +115,9 @@ data class HabitBackup(
     val scheduleDaysMask: Int = 127,
     val isArchived: Boolean = false,
     val displayOrder: Int = 0,
-    val createdAtEpochMs: Long = 0
+    val createdAtEpochMs: Long = 0,
+    val reminderHour: Int? = null,
+    val reminderMinute: Int? = null
 )
 
 @Serializable

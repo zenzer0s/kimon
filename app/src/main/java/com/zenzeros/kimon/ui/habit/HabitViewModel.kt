@@ -122,7 +122,9 @@ class HabitViewModel(
         iconName: String,
         targetCount: Int,
         unit: String,
-        scheduleDaysMask: Int
+        scheduleDaysMask: Int,
+        reminderHour: Int? = null,
+        reminderMinute: Int? = null
     ) {
         viewModelScope.launch {
             habitRepository.createHabit(
@@ -130,7 +132,9 @@ class HabitViewModel(
                 iconName = iconName,
                 targetCount = targetCount,
                 unit = unit,
-                scheduleDaysMask = scheduleDaysMask
+                scheduleDaysMask = scheduleDaysMask,
+                reminderHour = reminderHour,
+                reminderMinute = reminderMinute
             )
         }
     }

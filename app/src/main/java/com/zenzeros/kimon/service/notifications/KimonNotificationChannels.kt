@@ -62,6 +62,20 @@ object KimonNotificationChannels {
     const val REQ_HABIT_COMPLETE = 4101
     const val REQ_HABIT_ALARM = 4201
 
+    // Non-overlapping ID ranges for per-habit reminders (modulo 10,000)
+    private const val NOTIF_HABIT_PER_HABIT_BASE = 50000
+    private const val REQ_HABIT_PER_HABIT_ALARM_BASE = 60000
+    private const val REQ_HABIT_PER_HABIT_COMPLETE_BASE = 70000
+
+    fun perHabitNotificationId(habitId: Long): Int =
+        NOTIF_HABIT_PER_HABIT_BASE + ((habitId.toInt() and 0x7FFFFFFF) % 10000)
+
+    fun perHabitAlarmRequestCode(habitId: Long): Int =
+        REQ_HABIT_PER_HABIT_ALARM_BASE + ((habitId.toInt() and 0x7FFFFFFF) % 10000)
+
+    fun perHabitCompleteRequestCode(habitId: Long): Int =
+        REQ_HABIT_PER_HABIT_COMPLETE_BASE + ((habitId.toInt() and 0x7FFFFFFF) % 10000)
+
     // Deep-link destinations for MainActivity.EXTRA_NAVIGATE_TO
     const val DEST_FOCUS = "focus"
     const val DEST_SLEEP = "sleep"

@@ -2,6 +2,7 @@
 
 package com.zenzeros.kimon.ui.habit
 
+import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -40,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
@@ -728,6 +731,12 @@ private fun EditorialHabitRow(
     onEdit: () -> Unit
 ) {
     val isCounter = item.targetCount > 1
+    val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
+    val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+    val reminderLabel = remember(item.habit.reminderHour, item.habit.reminderMinute, is24Hour, locale) {
+        item.habit.formattedReminderTime(is24Hour, locale)
+    }
 
     if (!isCounter) {
         Row(
@@ -782,6 +791,10 @@ private fun EditorialHabitRow(
                 )
                 val subtitle = buildString {
                     append(HabitStatsCalculator.formatScheduleSummary(item.habit.scheduleDaysMask))
+                    if (reminderLabel != null) {
+                        append(" · ")
+                        append(reminderLabel)
+                    }
                     if (!item.isScheduledToday) append(" · Off schedule")
                 }
                 Text(
@@ -893,8 +906,15 @@ private fun EditorialHabitRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 val unitSuffix = if (item.habit.unit.isNotBlank()) " ${item.habit.unit}" else ""
+                val counterSubtitle = buildString {
+                    append("${item.completedCount} of ${item.targetCount}$unitSuffix")
+                    if (reminderLabel != null) {
+                        append(" · ")
+                        append(reminderLabel)
+                    }
+                }
                 Text(
-                    text = "${item.completedCount} of ${item.targetCount}$unitSuffix",
+                    text = counterSubtitle,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 12.sp,
                         fontFeatureSettings = "tnum"

@@ -2,12 +2,18 @@
 
 package com.zenzeros.kimon.ui.habit
 
+import android.Manifest
+import android.os.Build
+import android.text.format.DateFormat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +50,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -60,7 +68,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,18 +83,36 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.data.local.entity.HabitEntity
+import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
 import com.zenzeros.kimon.ui.theme.CustomColors
+import com.zenzeros.kimon.ui.theme.HabitScreenStyle
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
 import java.time.DayOfWeek
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun AddEditHabitBottomSheet(
     editingHabit: HabitEntity?,
+    screenStyle: HabitScreenStyle = HabitScreenStyle.PIXEL_EXPRESSIVE,
     onDismiss: () -> Unit,
-    onSave: (title: String, iconName: String, targetCount: Int, unit: String, scheduleMask: Int) -> Unit,
+    onSave: (
+        title: String,
+        iconName: String,
+        targetCount: Int,
+        unit: String,
+        scheduleMask: Int,
+        reminderHour: Int?,
+        reminderMinute: Int?
+    ) -> Unit,
     onDelete: ((HabitEntity) -> Unit)? = null
 ) {
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val locale = LocalLocale.current.platformLocale
+    val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+    val editorialPalette = rememberEditorialPalette()
+    val isEditorial = screenStyle == HabitScreenStyle.EDITORIAL
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
@@ -105,7 +133,41 @@ fun AddEditHabitBottomSheet(
     var scheduleMask by remember(editingHabit?.id) {
         mutableIntStateOf(editingHabit?.scheduleDaysMask ?: HabitEntity.ALL_DAYS_MASK)
     }
+    var reminderEnabled by remember(editingHabit?.id) {
+        mutableStateOf(editingHabit?.hasReminder == true)
+    }
+    var reminderHour by remember(editingHabit?.id) {
+        mutableIntStateOf(editingHabit?.reminderHour?.coerceIn(0, 23) ?: 20)
+    }
+    var reminderMinute by remember(editingHabit?.id) {
+        mutableIntStateOf(editingHabit?.reminderMinute?.coerceIn(0, 59) ?: 0)
+    }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            reminderEnabled = true
+        }
+    }
+
+    val toggleReminder: (Boolean) -> Unit = { target ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        if (target && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !KimonNotificationChannels.hasNotificationPermission(context)
+        ) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            reminderEnabled = target
+        }
+    }
+
+    val formattedReminderTime = remember(reminderHour, reminderMinute, is24Hour, locale) {
+        val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+        LocalTime.of(reminderHour.coerceIn(0, 23), reminderMinute.coerceIn(0, 59))
+            .format(DateTimeFormatter.ofPattern(pattern, locale))
+    }
 
     val unitPresets = remember { listOf("times", "glasses", "min", "pages", "km") }
     val dayInitials = remember { listOf("M", "T", "W", "T", "F", "S", "S") }
@@ -541,6 +603,122 @@ fun AddEditHabitBottomSheet(
                 }
             }
 
+            // Reminder Section with Custom Scrollable Wheel Time Picker
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Reminder",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+
+                Surface(
+                    onClick = { toggleReminder(!reminderEnabled) },
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (isEditorial) editorialPalette.bg else CustomColors.cardContainerColor,
+                    border = if (isEditorial) BorderStroke(1.dp, editorialPalette.hairline) else null,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isEditorial && reminderEnabled -> editorialPalette.navActiveBg
+                                            isEditorial -> editorialPalette.hairline
+                                            reminderEnabled -> MaterialTheme.colorScheme.primaryContainer
+                                            else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_notifications),
+                                    contentDescription = null,
+                                    tint = when {
+                                        isEditorial && reminderEnabled -> editorialPalette.navActiveFg
+                                        isEditorial -> editorialPalette.sec
+                                        reminderEnabled -> MaterialTheme.colorScheme.onPrimaryContainer
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = if (reminderEnabled) formattedReminderTime else "No reminder",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = LocalAppFonts.current.topBarTitle,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    color = if (isEditorial) editorialPalette.fg else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (reminderEnabled) {
+                                        "${HabitStatsCalculator.formatScheduleSummary(scheduleMask)} · scroll wheel to set"
+                                    } else {
+                                        "Get a nudge on scheduled days"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                    color = if (isEditorial) editorialPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Switch(
+                            checked = reminderEnabled,
+                            onCheckedChange = toggleReminder,
+                            colors = if (isEditorial) {
+                                SwitchDefaults.colors(
+                                    checkedThumbColor = editorialPalette.navActiveFg,
+                                    checkedTrackColor = editorialPalette.navActiveBg,
+                                    uncheckedThumbColor = editorialPalette.muted,
+                                    uncheckedTrackColor = editorialPalette.hairline,
+                                    uncheckedBorderColor = editorialPalette.dim
+                                )
+                            } else {
+                                SwitchDefaults.colors()
+                            }
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = reminderEnabled,
+                    enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(),
+                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically()
+                ) {
+                    HabitWheelTimePicker(
+                        hour = reminderHour,
+                        minute = reminderMinute,
+                        onTimeChanged = { h, m ->
+                            reminderHour = h
+                            reminderMinute = m
+                        },
+                        screenStyle = screenStyle,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+            }
+
             Spacer(Modifier.height(4.dp))
 
             // Primary Save Button
@@ -554,7 +732,9 @@ fun AddEditHabitBottomSheet(
                             iconName,
                             if (isTargetMode) targetCount else 1,
                             if (isTargetMode) unit.trim() else "",
-                            scheduleMask
+                            scheduleMask,
+                            if (reminderEnabled) reminderHour else null,
+                            if (reminderEnabled) reminderMinute else null
                         )
                     }
                 },

@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
         HabitEntity::class,
         HabitLogEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class KimonDatabase : RoomDatabase() {

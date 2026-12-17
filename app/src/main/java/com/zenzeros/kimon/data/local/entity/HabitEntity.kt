@@ -4,6 +4,9 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Entity(tableName = "habits")
 data class HabitEntity(
@@ -19,9 +22,23 @@ data class HabitEntity(
     val scheduleDaysMask: Int = ALL_DAYS_MASK,
     val isArchived: Boolean = false,
     val displayOrder: Int = 0,
-    val createdAtEpochMs: Long = System.currentTimeMillis()
+    val createdAtEpochMs: Long = System.currentTimeMillis(),
+    /** Optional per-habit reminder time (0..23 and 0..59). Null means no per-habit reminder. */
+    val reminderHour: Int? = null,
+    val reminderMinute: Int? = null
 ) {
+    val hasReminder: Boolean
+        get() = reminderHour != null && reminderMinute != null
+
     fun isScheduledOn(date: LocalDate): Boolean = isDayScheduled(scheduleDaysMask, date.dayOfWeek)
+
+    fun formattedReminderTime(is24Hour: Boolean, locale: Locale = Locale.getDefault()): String? {
+        val h = reminderHour ?: return null
+        val m = reminderMinute ?: return null
+        val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+        return LocalTime.of(h.coerceIn(0, 23), m.coerceIn(0, 59))
+            .format(DateTimeFormatter.ofPattern(pattern, locale))
+    }
 
     companion object {
         const val ALL_DAYS_MASK: Int = 0b1111111 // 127 (Mon..Sun)
