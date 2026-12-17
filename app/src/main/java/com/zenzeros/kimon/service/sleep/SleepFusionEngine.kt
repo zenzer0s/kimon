@@ -22,6 +22,7 @@ object SleepFusionEngine {
 
     const val SOURCE_MANUAL = "MANUAL"
     const val SOURCE_HEALTH_CONNECT = "HEALTH_CONNECT"
+    const val SOURCE_HMM_VITERBI = SleepHmmEngine.SOURCE_HMM_VITERBI
     const val SOURCE_GOOGLE_FUSED = "GOOGLE_SLEEP_FUSED"
     const val SOURCE_GOOGLE_API = "GOOGLE_SLEEP_API"
     const val SOURCE_CLASSIFY_RECONSTRUCTED = "SLEEP_CLASSIFY_RECONSTRUCTED"
@@ -75,6 +76,7 @@ object SleepFusionEngine {
     fun sourcePriority(source: String): Int = when (source) {
         SOURCE_MANUAL -> 500
         SOURCE_HEALTH_CONNECT -> 400
+        SOURCE_HMM_VITERBI -> 360
         SOURCE_GOOGLE_FUSED -> 350
         SOURCE_GOOGLE_API -> 300
         SOURCE_CLASSIFY_RECONSTRUCTED -> 200
@@ -123,6 +125,7 @@ object SleepFusionEngine {
     fun formatSourceLabel(source: String): String = when (source) {
         SOURCE_MANUAL -> "Manual"
         SOURCE_HEALTH_CONNECT -> "Health Connect"
+        SOURCE_HMM_VITERBI -> "Sensor Fusion · HMM"
         SOURCE_GOOGLE_FUSED -> "Google Sleep · Fused"
         SOURCE_GOOGLE_API -> "Google Sleep"
         SOURCE_CLASSIFY_RECONSTRUCTED -> "Sleep Sensors"
@@ -157,12 +160,14 @@ object SleepFusionEngine {
         // Equal priority: upgrade missing-data segment with confirmed segment, extend a session
         // when post-segment signals show the user stayed asleep, or refine fallback boundaries.
         if (incomingStatus < existingStatus) return true
-        if ((incomingSource == SOURCE_USAGE_FALLBACK || incomingSource == SOURCE_GOOGLE_FUSED) &&
+        if ((incomingSource == SOURCE_USAGE_FALLBACK ||
+                incomingSource == SOURCE_GOOGLE_FUSED ||
+                incomingSource == SOURCE_HMM_VITERBI) &&
             incomingDurationMinutes > existingDurationMinutes + 15L
         ) {
             return true
         }
-        if (incomingSource == SOURCE_USAGE_FALLBACK &&
+        if ((incomingSource == SOURCE_USAGE_FALLBACK || incomingSource == SOURCE_HMM_VITERBI) &&
             existingStartMs > 0L && incomingStartMs > 0L &&
             (abs(incomingStartMs - existingStartMs) >= 15L * MINUTE_MS ||
                 abs(incomingEndMs - existingEndMs) >= 15L * MINUTE_MS)

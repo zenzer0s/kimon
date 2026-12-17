@@ -8,6 +8,7 @@ import com.zenzeros.kimon.data.local.entity.SleepClassifyEntity
 import com.zenzeros.kimon.data.local.entity.SleepSessionEntity
 import com.zenzeros.kimon.service.health.HealthConnectManager
 import com.zenzeros.kimon.service.sleep.SleepFusionEngine
+import com.zenzeros.kimon.service.sleep.SleepHmmEngine
 import com.zenzeros.kimon.service.sleep.SleepMonitorManager
 import com.zenzeros.kimon.service.sleep.SleepNotificationHelper
 import com.zenzeros.kimon.service.sleep.UsageStatsSleepDetector
@@ -298,6 +299,7 @@ class SleepRepository(
         }
 
         val schedule = readScheduleWindow()
+        val recentMidpoints = readRecentSleepMidpoints(zone)
         val minProtectedPriority = SleepFusionEngine.sourcePriority(SleepFusionEngine.SOURCE_HEALTH_CONNECT)
         val minGooglePriority = SleepFusionEngine.sourcePriority(SleepFusionEngine.SOURCE_GOOGLE_API)
 
@@ -311,7 +313,7 @@ class SleepRepository(
                 continue
             }
 
-            val queryStartMs = targetDate.minusDays(1).atTime(16, 0).atZone(zone).toInstant().toEpochMilli()
+            val queryStartMs = targetDate.minusDays(1).atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
             val queryEndMs = min(now, targetDate.atTime(15, 0).atZone(zone).toInstant().toEpochMilli())
             if (queryEndMs <= queryStartMs) continue
 
@@ -336,9 +338,23 @@ class SleepRepository(
                 .filter { SleepFusionEngine.sourcePriority(it.source) >= minGooglePriority }
                 .maxByOrNull { it.durationMinutes }
 
-            val candidate = if (existingGoogle != null) {
-                // Check if Google Sleep truncated early (restless morning spell / split sleep)
-                // or if bedtime was shifted by a passive screen flash.
+            // Primary engine: 5-minute HMM + Viterbi with optimal boundary snapping & rolling circadian prior
+            val hmmCandidate = if (classifySamples.size >= 6) {
+                SleepHmmEngine.detectSleep(
+                    targetWakeDate = targetDate,
+                    classifySamples = classifySamples,
+                    screenEvents = screenEvents,
+                    schedule = schedule,
+                    nowMs = now,
+                    zone = zone,
+                    recentMidpointsMinutes = recentMidpoints
+                )
+            } else {
+                null
+            }
+
+            val candidate = hmmCandidate ?: if (existingGoogle != null) {
+                // Fallback refinement if HMM didn't have enough classify samples
                 SleepFusionEngine.extendSessionWithSignals(
                     existingStartMs = existingGoogle.startTimeEpochMs,
                     existingEndMs = existingGoogle.endTimeEpochMs,
@@ -352,16 +368,8 @@ class SleepRepository(
                     zone = zone
                 )
             } else {
-                // Tier 1 local fallback: reconstruct from buffered SleepClassifyEvent samples
-                SleepFusionEngine.reconstructFromClassifySamples(
-                    targetWakeDate = targetDate,
-                    classifySamples = classifySamples,
-                    screenEvents = screenEvents,
-                    schedule = schedule,
-                    nowMs = now,
-                    zone = zone
-                ) ?: if (hasUsageAccess && screenEvents.isNotEmpty()) {
-                    // Tier 2 local fallback: 0%-battery UsageStats overnight screen-off detection
+                // Tier 2 local fallback: 0%-battery UsageStats overnight screen-off detection
+                if (hasUsageAccess && screenEvents.isNotEmpty()) {
                     SleepFusionEngine.detectFromScreenEvents(
                         targetWakeDate = targetDate,
                         screenEvents = screenEvents,
@@ -455,6 +463,21 @@ class SleepRepository(
                 sleepSessionDao.updateSession(session.copy(syncedToHealthConnect = true))
             }
         }
+    }
+
+    suspend fun readRecentSleepMidpoints(
+        zone: ZoneId = ZoneId.systemDefault(),
+        days: Long = 14L
+    ): List<Int> {
+        val now = System.currentTimeMillis()
+        val since = Instant.ofEpochMilli(now).minus(days, ChronoUnit.DAYS).toEpochMilli()
+        return sleepSessionDao.getSessionsEndingInRange(since, now)
+            .filter { it.durationMinutes >= 180L && it.endTimeEpochMs > it.startTimeEpochMs }
+            .map { session ->
+                val midMs = (session.startTimeEpochMs + session.endTimeEpochMs) / 2L
+                val midLocal = Instant.ofEpochMilli(midMs).atZone(zone).toLocalTime()
+                midLocal.hour * 60 + midLocal.minute
+            }
     }
 
     private suspend fun readScheduleWindow(): SleepFusionEngine.SleepScheduleWindow {

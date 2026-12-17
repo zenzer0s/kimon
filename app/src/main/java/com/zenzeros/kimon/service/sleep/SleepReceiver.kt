@@ -90,8 +90,11 @@ class SleepReceiver : BroadcastReceiver() {
                         }
 
                         val nowMs = System.currentTimeMillis()
-                        val queryStartMs = startTime - LOOKAROUND_BEFORE_MS
-                        val queryEndMs = minOf(nowMs, endTime + LOOKAROUND_AFTER_MS)
+                        val zone = java.time.ZoneId.systemDefault()
+                        val wakeDate = java.time.Instant.ofEpochMilli(endTime).atZone(zone).toLocalDate()
+                        val hmmWindowStart = wakeDate.minusDays(1).atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
+                        val queryStartMs = minOf(startTime - LOOKAROUND_BEFORE_MS, hmmWindowStart)
+                        val queryEndMs = minOf(nowMs, maxOf(endTime + LOOKAROUND_AFTER_MS, wakeDate.atTime(15, 0).atZone(zone).toInstant().toEpochMilli()))
 
                         val screenEvents = if (usageEnabled) {
                             UsageStatsSleepDetector.queryScreenEvents(
@@ -114,7 +117,22 @@ class SleepReceiver : BroadcastReceiver() {
                                 )
                             }
 
-                        val candidate = SleepFusionEngine.refineSegmentWithSignals(
+                        val recentMidpoints = appContext.sleepRepository.readRecentSleepMidpoints(zone)
+                        val hmmCandidate = if (classifySamples.size >= 6) {
+                            SleepHmmEngine.detectSleep(
+                                targetWakeDate = wakeDate,
+                                classifySamples = classifySamples,
+                                screenEvents = screenEvents,
+                                schedule = schedule,
+                                nowMs = nowMs,
+                                zone = zone,
+                                recentMidpointsMinutes = recentMidpoints
+                            )
+                        } else {
+                            null
+                        }
+
+                        val candidate = hmmCandidate ?: SleepFusionEngine.refineSegmentWithSignals(
                             rawStartMs = startTime,
                             rawEndMs = endTime,
                             status = status,
