@@ -486,23 +486,49 @@ object SleepFusionEngine {
         )
         if (windowEndMs <= windowStartMs) return null
 
-        val asleepSamples = classifySamples
+        val sortedScreen = screenEvents.sortedBy { it.timestampMs }
+        val windowSamples = classifySamples
             .asSequence()
             .filter { it.timestampMs in windowStartMs..windowEndMs }
-            .filter { it.confidence >= 65 || (it.confidence >= 55 && it.motion <= 2 && it.light <= 2) }
             .sortedBy { it.timestampMs }
             .toList()
 
+        val asleepSamples = windowSamples
+            .filter { it.confidence >= 65 || (it.confidence >= 55 && it.motion <= 2 && it.light <= 2) }
+
         if (asleepSamples.size < 6) return null // Need at least ~1h+ of classify samples
 
-        // Cluster consecutive asleep samples (bridging gaps <= 25 min)
+        // Cluster consecutive asleep samples:
+        // - Always bridge normal sampling gaps <= 25 min.
+        // - Also bridge Android Doze batching gaps or brief bathroom/clock wakes up to 60 min
+        //   as long as there is no sustained phone usage (> 5 min) or sustained awake motion
+        //   inside the gap.
         val clusters = mutableListOf<MutableList<ClassifySample>>()
         for (sample in asleepSamples) {
             val current = clusters.lastOrNull()
-            if (current == null || (sample.timestampMs - current.last().timestampMs) > 25L * MINUTE_MS) {
+            if (current == null) {
                 clusters.add(mutableListOf(sample))
             } else {
-                current.add(sample)
+                val prevTs = current.last().timestampMs
+                val gapMs = sample.timestampMs - prevTs
+                val canBridge = when {
+                    gapMs <= 25L * MINUTE_MS -> true
+                    gapMs <= 60L * MINUTE_MS -> {
+                        val unlockedMs = measureUnlockedScreenMs(sortedScreen, prevTs, sample.timestampMs)
+                        val awakeGapSamples = windowSamples.filter {
+                            it.timestampMs > prevTs && it.timestampMs < sample.timestampMs && it.confidence < 40
+                        }
+                        val sustainedAwakeInGap = awakeGapSamples.size >= 3 &&
+                            (awakeGapSamples.last().timestampMs - awakeGapSamples.first().timestampMs) >= 15L * MINUTE_MS
+                        unlockedMs <= 5L * MINUTE_MS && !sustainedAwakeInGap
+                    }
+                    else -> false
+                }
+                if (canBridge) {
+                    current.add(sample)
+                } else {
+                    clusters.add(mutableListOf(sample))
+                }
             }
         }
 
@@ -516,10 +542,16 @@ object SleepFusionEngine {
                 val end = cluster.last().timestampMs
                 val dur = (end - start) / MINUTE_MS
                 val overlap = overlapMinutes(start, end, nightCoreStartMs, nightCoreEndMs)
+                val wakeConfirmedByScreen = findFirstRealWakeInWindow(
+                    sortedScreen = sortedScreen,
+                    windowStartMs = end - 10L * MINUTE_MS,
+                    windowEndMs = nowMs
+                ) != null
+                val isFinished = (nowMs - end) >= 15L * MINUTE_MS || wakeConfirmedByScreen
                 dur in MIN_SLEEP_MINUTES..MAX_SLEEP_MINUTES &&
                     end > wakeDateStartMs &&
                     overlap >= 90L &&
-                    (nowMs - end) >= 15L * MINUTE_MS &&
+                    isFinished &&
                     !isPrematureNightFallback(end, dur, nowMs, targetWakeDate, zone)
             }
             .maxByOrNull { it.last().timestampMs - it.first().timestampMs }
@@ -527,13 +559,14 @@ object SleepFusionEngine {
 
         val rawStartMs = bestCluster.first().timestampMs
         val rawEndMs = bestCluster.last().timestampMs
+        val rangeSamples = windowSamples.filter { it.timestampMs in rawStartMs..rawEndMs }
 
         val refined = refineSegmentWithSignals(
             rawStartMs = rawStartMs,
             rawEndMs = rawEndMs,
             status = 1,
-            screenEvents = screenEvents,
-            classifySamples = bestCluster,
+            screenEvents = sortedScreen,
+            classifySamples = rangeSamples,
             schedule = schedule,
             zone = zone
         ) ?: return null
@@ -849,10 +882,24 @@ object SleepFusionEngine {
             val postClusters = mutableListOf<MutableList<ClassifySample>>()
             for (sample in postDarkAsleep) {
                 val cur = postClusters.lastOrNull()
-                if (cur == null || (sample.timestampMs - cur.last().timestampMs) > 30L * MINUTE_MS) {
+                if (cur == null) {
                     postClusters.add(mutableListOf(sample))
                 } else {
-                    cur.add(sample)
+                    val prevTs = cur.last().timestampMs
+                    val gapMs = sample.timestampMs - prevTs
+                    val gapAwakeSamples = sortedClassify.count {
+                        it.timestampMs > prevTs && it.timestampMs < sample.timestampMs && it.confidence < 45
+                    }
+                    val gapHadUnlock = sortedScreen.any {
+                        it.timestampMs in prevTs..sample.timestampMs &&
+                            (it.type == ScreenEventType.USER_UNLOCK || it.type == ScreenEventType.ACTIVITY_ACTIVE)
+                    }
+                    val confirmedWakeBetween = gapHadUnlock && gapAwakeSamples >= 2
+                    if (gapMs > 30L * MINUTE_MS || confirmedWakeBetween) {
+                        postClusters.add(mutableListOf(sample))
+                    } else {
+                        cur.add(sample)
+                    }
                 }
             }
 
@@ -877,6 +924,15 @@ object SleepFusionEngine {
                 }
                 if (hadBrightGap) break
 
+                val gapAwakeSamples = sortedClassify.count {
+                    it.timestampMs > extendedClusterEndMs && it.timestampMs < cStart && it.confidence < 45
+                }
+                val gapHadUnlock = sortedScreen.any {
+                    it.timestampMs in extendedClusterEndMs..cStart &&
+                        (it.type == ScreenEventType.USER_UNLOCK || it.type == ScreenEventType.ACTIVITY_ACTIVE)
+                }
+                val hadConfirmedWakeInGap = gapHadUnlock && gapAwakeSamples >= 2
+
                 val gapUnlockedMs = measureUnlockedScreenMs(sortedScreen, extendedClusterEndMs, cStart)
                 val totalSpanMin = (cEnd - newStartMs) / MINUTE_MS
                 if (totalSpanMin > MAX_SLEEP_MINUTES) break
@@ -885,7 +941,8 @@ object SleepFusionEngine {
                     (avgLight <= 3.0 && avgConf >= 80.0 && avgMotion <= 2.0)
 
                 val isSeamlessContinuation =
-                    gapMs <= 45L * MINUTE_MS &&
+                    !hadConfirmedWakeInGap &&
+                        gapMs <= 45L * MINUTE_MS &&
                         gapUnlockedMs <= 10L * MINUTE_MS &&
                         cluster.size >= 4 &&
                         cDurMin >= 25L &&
@@ -903,6 +960,7 @@ object SleepFusionEngine {
 
                 val isTrailingSnoozeBlock =
                     didExtendForward &&
+                        !hadConfirmedWakeInGap &&
                         gapMs <= 25L * MINUTE_MS &&
                         gapUnlockedMs <= 5L * MINUTE_MS &&
                         cluster.size >= 4 &&

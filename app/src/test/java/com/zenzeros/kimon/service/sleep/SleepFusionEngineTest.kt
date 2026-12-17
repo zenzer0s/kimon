@@ -608,4 +608,124 @@ class SleepFusionEngineTest {
         assertEquals(5L, effective.first().id)
         assertEquals(SleepFusionEngine.SOURCE_GOOGLE_FUSED, effective.first().source)
     }
+
+    @Test
+    fun reconstructFromClassifySamples_bridgesDozeGapAndAcceptsImmediateMorningOpen() {
+        // Reproduces Xiaomi aliothin Dec 16 trace:
+        // Screen off 02:50:45 -> Screen on 10:44:04, Kimon opened immediately at 10:45:58.
+        // Android Doze batched classify samples with a 32m46s gap (06:18:05 -> 06:50:51)
+        // and one brief motion blip at 08:08:52. Must reconstruct the full ~7h53m night,
+        // NOT truncate at 06:18 AM (3h27m).
+        val wakeDate = LocalDate.of(2026, 12, 16)
+        val screenEvents = listOf(
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 2, 50, 37), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 2, 50, 37), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 2, 50, 45), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 44, 4), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 44, 4), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 45, 58), SleepFusionEngine.ScreenEventType.ACTIVITY_ACTIVE)
+        )
+
+        val samples = mutableListOf<SleepFusionEngine.ClassifySample>()
+        // 02:58 -> 06:18 asleep (conf=97, motion=1, light=1)
+        var t = ms(wakeDate, 2, 58, 40)
+        while (t <= ms(wakeDate, 6, 18, 5)) {
+            samples.add(SleepFusionEngine.ClassifySample(t, confidence = 97, motion = 1, light = 1))
+            t += 6L * 60_000L
+        }
+        // 32m46s Doze gap -> 06:50:51 -> 10:41:54 asleep (with single brief motion blip at 08:08:52)
+        t = ms(wakeDate, 6, 50, 51)
+        while (t <= ms(wakeDate, 10, 41, 54)) {
+            val isBlip = kotlin.math.abs(t - ms(wakeDate, 8, 8, 52)) < 4L * 60_000L
+            samples.add(
+                SleepFusionEngine.ClassifySample(
+                    timestampMs = t,
+                    confidence = if (isBlip) 35 else 97,
+                    motion = if (isBlip) 6 else 1,
+                    light = 1
+                )
+            )
+            t += 6L * 60_000L
+        }
+
+        val candidate = SleepFusionEngine.reconstructFromClassifySamples(
+            targetWakeDate = wakeDate,
+            classifySamples = samples,
+            screenEvents = screenEvents,
+            schedule = defaultSchedule,
+            nowMs = ms(wakeDate, 10, 45, 58),
+            zone = zone
+        )
+
+        assertNotNull("Expected full overnight sleep even when opened 2m after waking", candidate)
+        assertEquals(ms(wakeDate, 2, 50, 45), candidate!!.startTimeEpochMs)
+        assertEquals(ms(wakeDate, 10, 44, 4), candidate.endTimeEpochMs)
+        assertTrue(
+            "Expected ~473m full night (not 207m truncated at 6:18 AM), got ${candidate.durationMinutes}",
+            candidate.durationMinutes in 460L..480L
+        )
+    }
+
+    @Test
+    fun extendSessionWithSignals_stopsAtConfirmedMorningWakeBeforeChargingStillness() {
+        // Reproduces OnePlus 8T Dec 17 trace:
+        // GMS segment ended at 07:30:31; user stayed asleep until 09:36:18, unlocked phone,
+        // plugged it into AC Warp Charge at 09:38:51 while awake (conf=36, 23, 30), and left it
+        // motionless on the charger from 09:57 -> 10:33 (conf=94, mot=1, lgt=2).
+        // Must extend to 09:36:18 — NOT bridge across the wake into the 10:42:44 charging block.
+        val nightBefore = LocalDate.of(2026, 12, 16)
+        val wakeDate = LocalDate.of(2026, 12, 17)
+
+        val screenEvents = listOf(
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 23, 22, 12), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(nightBefore, 23, 23, 20), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Real wake at 09:36:18 before plugging in charger
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 9, 36, 18), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 9, 36, 21), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 9, 37, 12), SleepFusionEngine.ScreenEventType.SCREEN_OFF),
+            // Later unlock after unplugging charger
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 42, 44), SleepFusionEngine.ScreenEventType.SCREEN_ON),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 42, 46), SleepFusionEngine.ScreenEventType.USER_UNLOCK),
+            SleepFusionEngine.ScreenEvent(ms(wakeDate, 10, 43, 20), SleepFusionEngine.ScreenEventType.SCREEN_OFF)
+        )
+
+        val samples = mutableListOf<SleepFusionEngine.ClassifySample>()
+        // 07:31 -> 09:31 continued dark sleep
+        var t = ms(wakeDate, 7, 31, 27)
+        while (t <= ms(wakeDate, 9, 31, 49)) {
+            samples.add(SleepFusionEngine.ClassifySample(t, confidence = 86, motion = 2, light = 1))
+            t += 6L * 60_000L
+        }
+        // 09:37 -> 09:49 awake while getting up & plugging into charger
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 9, 37, 48), confidence = 36, motion = 6, light = 1))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 9, 43, 47), confidence = 23, motion = 5, light = 2))
+        samples.add(SleepFusionEngine.ClassifySample(ms(wakeDate, 9, 49, 46), confidence = 30, motion = 1, light = 2))
+        // 09:57 -> 10:33 motionless phone sitting on AC charger in dim room
+        t = ms(wakeDate, 9, 57, 37)
+        while (t <= ms(wakeDate, 10, 32, 53)) {
+            samples.add(SleepFusionEngine.ClassifySample(t, confidence = 94, motion = 1, light = 2))
+            t += 6L * 60_000L
+        }
+
+        val extended = SleepFusionEngine.extendSessionWithSignals(
+            existingStartMs = ms(nightBefore, 23, 23, 20),
+            existingEndMs = ms(wakeDate, 7, 30, 31),
+            existingDurationMinutes = 487L,
+            existingStatus = 0,
+            existingSource = SleepFusionEngine.SOURCE_GOOGLE_FUSED,
+            screenEvents = screenEvents,
+            classifySamples = samples,
+            schedule = defaultSchedule,
+            nowMs = ms(wakeDate, 15, 32, 25),
+            zone = zone
+        )
+
+        assertNotNull("Expected extension from 07:30 -> 09:36", extended)
+        assertEquals(ms(nightBefore, 23, 23, 20), extended!!.startTimeEpochMs)
+        assertEquals(
+            "Should stop at 09:36:18 wake, not extend through charging to 10:42:44",
+            ms(wakeDate, 9, 36, 18),
+            extended.endTimeEpochMs
+        )
+    }
 }
