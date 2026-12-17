@@ -173,7 +173,7 @@ class PomodoroTimerService : Service() {
     private fun scheduleCompletion() {
         countdownJob?.cancel()
         countdownJob = serviceScope.launch {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            if (KimonNotificationChannels.isLiveUpdatesSupported()) {
                 var lastProgressPct = computeProgressPercent(_timerState.value)
                 while (true) {
                     val remainingMs = (targetEndTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
@@ -420,8 +420,14 @@ class PomodoroTimerService : Service() {
             requestCode = NOTIFICATION_ID
         )
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            return buildLiveUpdateNotification(state, contentIntent, logBuild)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            KimonNotificationChannels.isLiveUpdatesSupported()
+        ) {
+            try {
+                return buildLiveUpdateNotification(state, contentIntent, logBuild)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Live Updates unsupported on this ROM; falling back to compat notification", t)
+            }
         }
 
         return buildCompatOngoingNotification(state, contentIntent)
@@ -446,12 +452,16 @@ class PomodoroTimerService : Service() {
 
         val segment = Notification.ProgressStyle.Segment(100).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-                val semantic = when {
-                    !state.isRunning -> Notification.SEMANTIC_STYLE_CAUTION
-                    isBreak -> Notification.SEMANTIC_STYLE_SAFE
-                    else -> Notification.SEMANTIC_STYLE_INFO
+                try {
+                    val semantic = when {
+                        !state.isRunning -> Notification.SEMANTIC_STYLE_CAUTION
+                        isBreak -> Notification.SEMANTIC_STYLE_SAFE
+                        else -> Notification.SEMANTIC_STYLE_INFO
+                    }
+                    setSemanticStyle(semantic)
+                } catch (_: Throwable) {
+                    // OEM Android 17 ROM stripped semantic styling
                 }
-                setSemanticStyle(semantic)
             }
         }
 
@@ -520,9 +530,15 @@ class PomodoroTimerService : Service() {
 
         return builder.build().also { notif ->
             if (logBuild) {
+                val promotable = try {
+                    notif.hasPromotableCharacteristics()
+                } catch (_: Throwable) {
+                    false
+                }
+                val allowed = KimonNotificationChannels.canPostPromotedNotifications(this)
                 Log.i(
                     TAG,
-                    "Live Update built (api=${Build.VERSION.SDK_INT}, running=${state.isRunning}, progress=$progressPct%, promotable=${notif.hasPromotableCharacteristics()}, allowed=${notificationManager.canPostPromotedNotifications()})"
+                    "Live Update built (api=${Build.VERSION.SDK_INT}, running=${state.isRunning}, progress=$progressPct%, promotable=$promotable, allowed=$allowed)"
                 )
             }
         }

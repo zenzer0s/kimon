@@ -90,23 +90,44 @@ object KimonNotificationChannels {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun isLiveUpdatesSupported(): Boolean {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
+    private val liveUpdatesFrameworkPresent: Boolean by lazy {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            false
+        } else {
+            try {
+                // Some OEM Android 16 ROMs (e.g. HyperOS CN) report API 36 but strip Live Updates
+                // methods from framework.jar, causing NoSuchMethodError at runtime.
+                android.app.Notification.Builder::class.java.getMethod(
+                    "setRequestPromotedOngoing",
+                    Boolean::class.javaPrimitiveType
+                )
+                android.app.Notification.Builder::class.java.getMethod(
+                    "setShortCriticalText",
+                    CharSequence::class.java
+                )
+                Class.forName("android.app.Notification\$ProgressStyle")
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
     }
 
+    fun isLiveUpdatesSupported(): Boolean = liveUpdatesFrameworkPresent
+
     fun canPostPromotedNotifications(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return false
+        if (!isLiveUpdatesSupported() || Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return false
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return false
         return try {
             nm.canPostPromotedNotifications()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         }
     }
 
     fun openPromotedNotificationSettings(context: Context) {
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+        val intent = if (isLiveUpdatesSupported() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).apply {
                 putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
