@@ -8,6 +8,22 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.2.5] - 2026-12-18
+
+### Added
+- **5-Minute HMM + Viterbi Sleep Fusion Engine (`SleepHmmEngine`)**:
+  - Replaced brittle rule chains with a probabilistic 2-state Hidden Markov Model with optimal log-likelihood boundary snapping and a 14-day rolling personal circadian prior (von Mises circular statistics), backed by a 22-night real + adversarial benchmark suite.
+  - Naturally handles Android Doze batching gaps, passive notification flashes, split morning sleep, and morning charging stillness with zero extra battery.
+- **Selectable UI Styles (Settings → Appearance)**:
+  - **Health Modular** style for **Sleep** & **Steps** screens (concentric rings, compact bedtime/wake pill strip, centered date header).
+  - **Editorial** style for **Habits** (`Today` & `Stats`) with Pure Obsidian / AMOLED dark & Gallery Chalk light palettes, giant Swiss display numerals, hairline-separated ritual rows, and a GitHub-style `18×7` 2-color square activity heatmap.
+- **Per-Habit Reminders & Custom Wheel Time Picker (`WheelTimePicker`)**:
+  - Each habit can now have its own optional schedule-aware reminder time (Room v10, `MIGRATION_9_10`, included in JSON backups) with a custom haptic-snapping vertical drum time picker (`12h`/`24h` auto-detection + quick presets).
+
+### Fixed
+- **HyperOS Chinese Android 16 Crash (#41)**: Added a cached runtime reflection check and `Throwable` fallback in `KimonNotificationChannels` and `PomodoroTimerService` so ROMs that report API 36 without `setRequestPromotedOngoing` / `ProgressStyle` fall back cleanly to standard notifications instead of crashing on timer start.
+- **Step Counter & Sleep Accuracy**: Restored reliable hardware step tracking, hardened bedtime accuracy against premature night-owl fallbacks, bridged Doze gaps, and stopped morning wake extension before motionless charging blocks.
+
 ## [1.2.4] - 2026-12-13
 
 ### Added
