@@ -55,8 +55,8 @@ fun WellnessScreenStylePicker(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             WellnessScreenStyle.entries.forEach { style ->
                 WellnessStyleTile(
@@ -101,13 +101,13 @@ private fun WellnessStyleTile(
             .clickable(onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(82.dp)
+                    .height(78.dp)
             ) {
                 WellnessStyleMiniPreview(
                     style = style,
@@ -139,7 +139,7 @@ private fun WellnessStyleTile(
                     text = style.label,
                     style = MaterialTheme.typography.labelLarge.copy(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                        fontSize = 13.sp
+                        fontSize = 12.sp
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -148,7 +148,7 @@ private fun WellnessStyleTile(
                 Spacer(Modifier.height(1.dp))
                 Text(
                     text = style.subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -304,6 +304,82 @@ private fun WellnessStyleMiniPreview(
                 )
                 drawCircle(purple.copy(alpha = 0.35f), 4.dp.toPx(), Offset(w * 0.18f, h * 0.81f))
                 drawCircle(sky.copy(alpha = 0.35f), 4.dp.toPx(), Offset(w * 0.58f, h * 0.81f))
+            }
+
+            WellnessScreenStyle.EDITORIAL -> {
+                val bg = if (isDarkMode) Color(0xFF09090B) else Color(0xFFFAFAFA)
+                val fg = if (isDarkMode) Color(0xFFFAFAFA) else Color(0xFF09090B)
+                val hairline = if (isDarkMode) Color(0xFF27272A) else Color(0xFFE4E4E7)
+                val muted = if (isDarkMode) Color(0xFF71717A) else Color(0xFFA1A1AA)
+
+                drawRoundRect(color = bg, cornerRadius = cr)
+                drawRoundRect(
+                    color = hairline,
+                    cornerRadius = cr,
+                    style = Stroke(width = 0.8.dp.toPx())
+                )
+
+                // H1 centered pill header
+                drawRoundRect(
+                    color = hairline,
+                    topLeft = Offset(w * 0.28f, h * 0.09f),
+                    size = Size(w * 0.44f, h * 0.11f),
+                    cornerRadius = CornerRadius(99.dp.toPx(), 99.dp.toPx()),
+                    style = Stroke(width = 0.9.dp.toPx())
+                )
+
+                // Big editorial hero figure bar
+                drawRoundRect(
+                    color = fg,
+                    topLeft = Offset(w * 0.11f, h * 0.29f),
+                    size = Size(w * 0.50f, h * 0.15f),
+                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                )
+
+                // Slim monochrome progress line
+                drawRoundRect(
+                    color = hairline,
+                    topLeft = Offset(w * 0.11f, h * 0.51f),
+                    size = Size(w * 0.78f, h * 0.04f),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                )
+                drawRoundRect(
+                    color = fg,
+                    topLeft = Offset(w * 0.11f, h * 0.51f),
+                    size = Size(w * 0.62f, h * 0.04f),
+                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                )
+
+                // Hairline divider
+                drawLine(
+                    color = hairline,
+                    start = Offset(w * 0.11f, h * 0.63f),
+                    end = Offset(w * 0.89f, h * 0.63f),
+                    strokeWidth = 0.8.dp.toPx()
+                )
+
+                // 7 slim editorial bars
+                val barHeights = listOf(0.14f, 0.20f, 0.12f, 0.22f, 0.18f, 0.13f, 0.20f)
+                val barStartX = w * 0.14f
+                val barSpan = w * 0.72f
+                val slotW = barSpan / barHeights.size
+                val barW = (slotW * 0.44f).coerceAtLeast(2.dp.toPx())
+                val baseY = h * 0.91f
+                barHeights.forEachIndexed { i, bh ->
+                    val cx = barStartX + (i + 0.5f) * slotW
+                    val barColor = when {
+                        i == barHeights.lastIndex -> fg
+                        bh >= 0.18f -> muted
+                        else -> hairline
+                    }
+                    val bhPx = h * bh
+                    drawRoundRect(
+                        color = barColor,
+                        topLeft = Offset(cx - barW / 2f, baseY - bhPx),
+                        size = Size(barW, bhPx),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                    )
+                }
             }
         }
     }

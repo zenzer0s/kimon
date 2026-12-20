@@ -485,12 +485,15 @@ fun KimonApp(
                     val editorialPalette = rememberEditorialPalette()
                     val isHealthModularWellness = settingsState.wellnessScreenStyle == WellnessScreenStyle.HEALTH_MODULAR &&
                         (currentTabForHeader == KimonTab.SLEEP || currentTabForHeader == KimonTab.STEPS)
+                    val isEditorialWellness = settingsState.wellnessScreenStyle == WellnessScreenStyle.EDITORIAL &&
+                        (currentTabForHeader == KimonTab.SLEEP || currentTabForHeader == KimonTab.STEPS)
                     val isEditorialHabits = settingsState.habitScreenStyle == HabitScreenStyle.EDITORIAL &&
                         (currentTabForHeader == KimonTab.HABITS || currentTabForHeader == KimonTab.HABIT_STATS)
+                    val isEditorialChrome = isEditorialHabits || isEditorialWellness
                     val rootSurfaceBg by animateColorAsState(
                         targetValue = when {
                             isHealthModularWellness -> healthPalette.bg
-                            isEditorialHabits -> editorialPalette.bg
+                            isEditorialChrome -> editorialPalette.bg
                             else -> Color.Transparent
                         },
                         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
@@ -500,7 +503,7 @@ fun KimonApp(
                         currentTabForHeader == KimonTab.FOCUS &&
                         pomodoroUiState.timerStatus == TimerStatus.RUNNING) ||
                         isHealthModularWellness ||
-                        isEditorialHabits
+                        isEditorialChrome
 
                     Column(
                         modifier = Modifier
@@ -638,7 +641,7 @@ fun KimonApp(
                 if (!isSettingsOpen) {
                     val bottomScrimColor = when {
                         isHealthModularWellness -> healthPalette.bg.copy(alpha = 0.94f)
-                        isEditorialHabits -> editorialPalette.bg.copy(alpha = 0.94f)
+                        isEditorialChrome -> editorialPalette.bg.copy(alpha = 0.94f)
                         else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f)
                     }
                     Box(
@@ -725,7 +728,7 @@ fun KimonApp(
 
                     val isBreakTimer = pomodoroUiState.currentMode != com.zenzeros.kimon.ui.pomodoro.PomodoroMode.FOCUS
                     val useHealthDockChrome = isHealthModularWellness && !showTimerDock
-                    val useEditorialDockChrome = isEditorialHabits && !showTimerDock
+                    val useEditorialDockChrome = isEditorialChrome && !showTimerDock
                     val dockToolbarContainerColor by animateColorAsState(
                         targetValue = when {
                             useHealthDockChrome -> healthPalette.navBg

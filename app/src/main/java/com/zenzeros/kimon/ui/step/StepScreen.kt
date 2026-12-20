@@ -125,23 +125,44 @@ fun StepScreen(
         viewModel.onPermissionResult(isGranted)
     }
 
-    if (screenStyle == WellnessScreenStyle.HEALTH_MODULAR) {
-        StepHealthModularContent(
-            state = state,
-            selectedDate = selectedDate,
-            today = today,
-            locale = locale,
-            onOpenDrawer = onOpenDrawer,
-            onRequestPermission = {
-                stepPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
-            },
-            onPreviousDay = { viewModel.previousDay() },
-            onNextDay = { viewModel.nextDay() },
-            onResetToToday = { viewModel.resetToToday() },
-            onSelectDay = { viewModel.selectDate(it) },
-            modifier = modifier
-        )
-        return
+    when (screenStyle) {
+        WellnessScreenStyle.HEALTH_MODULAR -> {
+            StepHealthModularContent(
+                state = state,
+                selectedDate = selectedDate,
+                today = today,
+                locale = locale,
+                onOpenDrawer = onOpenDrawer,
+                onRequestPermission = {
+                    stepPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                },
+                onPreviousDay = { viewModel.previousDay() },
+                onNextDay = { viewModel.nextDay() },
+                onResetToToday = { viewModel.resetToToday() },
+                onSelectDay = { viewModel.selectDate(it) },
+                modifier = modifier
+            )
+            return
+        }
+        WellnessScreenStyle.EDITORIAL -> {
+            StepEditorialContent(
+                state = state,
+                selectedDate = selectedDate,
+                today = today,
+                locale = locale,
+                onOpenDrawer = onOpenDrawer,
+                onRequestPermission = {
+                    stepPermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                },
+                onPreviousDay = { viewModel.previousDay() },
+                onNextDay = { viewModel.nextDay() },
+                onResetToToday = { viewModel.resetToToday() },
+                onSelectDay = { viewModel.selectDate(it) },
+                modifier = modifier
+            )
+            return
+        }
+        WellnessScreenStyle.PIXEL_EXPRESSIVE -> Unit
     }
 
     val steps = state.displayedSteps

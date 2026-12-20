@@ -146,21 +146,40 @@ fun SleepScreen(
     val selectedDate = state.selectedDate ?: today
     val isSelectedDayToday = selectedDate == today
 
-    if (screenStyle == WellnessScreenStyle.HEALTH_MODULAR) {
-        SleepHealthModularContent(
-            state = state,
-            selectedDate = selectedDate,
-            today = today,
-            timeFormatter = timeFormatter,
-            zone = zone,
-            onOpenDrawer = onOpenDrawer,
-            onPreviousDay = { viewModel.previousDay() },
-            onNextDay = { viewModel.nextDay() },
-            onResetToToday = { viewModel.resetToToday() },
-            onSelectNight = { viewModel.selectDate(it) },
-            modifier = modifier
-        )
-        return
+    when (screenStyle) {
+        WellnessScreenStyle.HEALTH_MODULAR -> {
+            SleepHealthModularContent(
+                state = state,
+                selectedDate = selectedDate,
+                today = today,
+                timeFormatter = timeFormatter,
+                zone = zone,
+                onOpenDrawer = onOpenDrawer,
+                onPreviousDay = { viewModel.previousDay() },
+                onNextDay = { viewModel.nextDay() },
+                onResetToToday = { viewModel.resetToToday() },
+                onSelectNight = { viewModel.selectDate(it) },
+                modifier = modifier
+            )
+            return
+        }
+        WellnessScreenStyle.EDITORIAL -> {
+            SleepEditorialContent(
+                state = state,
+                selectedDate = selectedDate,
+                today = today,
+                timeFormatter = timeFormatter,
+                zone = zone,
+                onOpenDrawer = onOpenDrawer,
+                onPreviousDay = { viewModel.previousDay() },
+                onNextDay = { viewModel.nextDay() },
+                onResetToToday = { viewModel.resetToToday() },
+                onSelectNight = { viewModel.selectDate(it) },
+                modifier = modifier
+            )
+            return
+        }
+        WellnessScreenStyle.PIXEL_EXPRESSIVE -> Unit
     }
 
     val activeSession = state.displayedSession

@@ -14,6 +14,11 @@ enum class WellnessScreenStyle(
         id = "health",
         label = "Health Modular",
         subtitle = "Activity rings · Bento cards"
+    ),
+    EDITORIAL(
+        id = "editorial",
+        label = "Editorial",
+        subtitle = "Swiss type · Hairlines"
     );
 
     companion object {
