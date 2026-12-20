@@ -294,9 +294,10 @@ class SettingsViewModel(
             if (userSettingsRepository.stepLiveNotificationEnabled.first()) {
                 com.zenzeros.kimon.service.step.StepCounterService.start(context)
                 com.zenzeros.kimon.service.step.StepSyncScheduler.cancel(context)
+                kimonApp.stepCounterManager.setForegroundActive(true)
             } else {
                 com.zenzeros.kimon.service.step.StepCounterService.stop(context)
-                kimonApp.stepCounterManager.startListening()
+                kimonApp.stepCounterManager.setForegroundActive(true)
                 com.zenzeros.kimon.service.step.StepSyncScheduler.schedule(context)
             }
         } else {
@@ -473,6 +474,7 @@ class SettingsViewModel(
         } else {
             com.zenzeros.kimon.service.step.StepCounterService.stop(context)
             if (stepEnabled && hasPerm) {
+                kimonApp?.stepCounterManager?.setForegroundActive(true)
                 com.zenzeros.kimon.service.step.StepSyncScheduler.schedule(context)
             }
         }

@@ -10,15 +10,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
- * Lightweight, non-exported receiver invoked every ~30 minutes by [StepSyncScheduler].
- * Reads the hardware pedometer once (~50ms), persists today's count, refreshes the Daily Steps
- * widget, checks the daily goal milestone notification, and finishes immediately so the process
- * can return to 0 MB cached/evicted RAM.
+ * Lightweight, non-exported receiver invoked by [StepSyncScheduler] for:
+ * - 30-minute periodic hardware pedometer syncs (`ACTION_PERIODIC_STEP_SYNC`), and
+ * - Daily `00:01` midnight rollover anchors (`ACTION_MIDNIGHT_STEP_ANCHOR`).
  */
 class StepSyncReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != StepSyncScheduler.ACTION_PERIODIC_STEP_SYNC) return
+        val action = intent?.action ?: return
+        val isPeriodic = action == StepSyncScheduler.ACTION_PERIODIC_STEP_SYNC
+        val isMidnight = action == StepSyncScheduler.ACTION_MIDNIGHT_STEP_ANCHOR
+        if (!isPeriodic && !isMidnight) return
+
         val appContext = context.applicationContext as? KimonApplication ?: return
         val pendingResult = goAsync()
 
@@ -30,6 +33,13 @@ class StepSyncReceiver : BroadcastReceiver() {
 
                 if (!enabled || !appContext.stepCounterManager.hasPermission()) {
                     StepSyncScheduler.cancel(appContext)
+                    return@launch
+                }
+
+                if (isMidnight) {
+                    StepSyncScheduler.scheduleMidnightAnchor(appContext)
+                    appContext.stepCounterManager.syncOnceNow(isMidnightAnchor = true)
+                    Log.d(TAG, "Midnight step baseline anchor complete")
                     return@launch
                 }
 
@@ -50,7 +60,7 @@ class StepSyncReceiver : BroadcastReceiver() {
                 DailyStepsWidgetProvider.updateAllWidgets(appContext, force = true)
                 Log.d(TAG, "Periodic 30m step sync complete: $steps / $goal steps")
             } catch (e: Exception) {
-                Log.w(TAG, "Periodic step sync failed", e)
+                Log.w(TAG, "Step sync receiver failed ($action)", e)
             } finally {
                 pendingResult.finish()
             }

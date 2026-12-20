@@ -7,6 +7,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.zenzeros.kimon.data.local.dao.StepRecordDao
 import com.zenzeros.kimon.data.local.entity.StepRecordEntity
@@ -14,6 +17,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +26,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class StepCounterManager(
@@ -36,11 +41,31 @@ class StepCounterManager(
     private val activeSensor: Sensor? = stepCounterSensor ?: stepDetectorSensor
 
     private val prefs = context.getSharedPreferences("kimon_steps_prefs", Context.MODE_PRIVATE)
+    private val stateLock = Any()
+
+    // Cached once per process lifetime: Settings.Global.BOOT_COUNT never changes without a reboot.
+    private val currentBootCount: Int by lazy {
+        try {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        } catch (_: Exception) {
+            -1
+        }
+    }
 
     private val _todaySteps = MutableStateFlow(0)
     val todaySteps: StateFlow<Int> = _todaySteps.asStateFlow()
 
+    @Volatile
     private var isListening = false
+
+    @Volatile
+    private var isRealtimeMode = false
+
+    @Volatile
+    private var isForegroundUiActive = false
+
+    @Volatile
+    private var isBackgroundServiceActive = false
 
     init {
         loadSavedTodaySteps()
@@ -58,49 +83,123 @@ class StepCounterManager(
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun startListening() {
+    /**
+     * Called by [com.zenzeros.kimon.MainActivity] onStart/onStop so foreground UI always gets
+     * `0 µs` real-time step updates without racing against [StepCounterService].
+     */
+    fun setForegroundActive(active: Boolean) {
+        synchronized(stateLock) {
+            isForegroundUiActive = active
+        }
+        reconcileListenerModeLocked()
+    }
+
+    /**
+     * Called by [StepCounterService] onCreate/onStartCommand/onDestroy.
+     */
+    fun setBackgroundServiceActive(active: Boolean) {
+        synchronized(stateLock) {
+            isBackgroundServiceActive = active
+        }
+        reconcileListenerModeLocked()
+    }
+
+    private fun reconcileListenerModeLocked() {
+        val wantListening: Boolean
+        val wantRealtime: Boolean
+        synchronized(stateLock) {
+            wantListening = isForegroundUiActive || isBackgroundServiceActive
+            wantRealtime = isForegroundUiActive
+        }
+        if (wantListening) {
+            startListening(realtime = wantRealtime)
+        } else {
+            stopListening()
+        }
+    }
+
+    /**
+     * Starts hardware pedometer listening.
+     *
+     * @param realtime `true` when the app UI is visible on screen (`0 µs` latency + immediate
+     *   hardware FIFO flush for true step-by-step live updates). `false` for background
+     *   [StepCounterService] (`10s` batching — zero wakeups when idle, responsive while walking,
+     *   and avoids broken 5-min OEM FIFO implementations).
+     */
+    fun startListening(realtime: Boolean = false) {
         loadSavedTodaySteps()
         pruneOldHistoryIfDue()
-        if (isListening || activeSensor == null || !hasPermission()) return
-        val registered = sensorManager?.registerListener(
-            this,
-            activeSensor,
-            SensorManager.SENSOR_DELAY_NORMAL,
-            // 5 min batching: hardware buffers step events and wakes the AP at most
-            // once per 5 min while walking; zero wakeups while the device is idle.
-            300_000_000
-        ) ?: false
-        isListening = registered
+        val sensor = activeSensor ?: return
+        val manager = sensorManager ?: return
+        if (!hasPermission()) return
+
+        synchronized(stateLock) {
+            val effectiveRealtime = realtime || isForegroundUiActive
+            if (isListening && isRealtimeMode == effectiveRealtime) {
+                runCatching { manager.flush(this) }
+                return
+            }
+            if (isListening) {
+                runCatching { manager.unregisterListener(this) }
+                isListening = false
+            }
+
+            val delayUs = if (effectiveRealtime) SensorManager.SENSOR_DELAY_UI else SensorManager.SENSOR_DELAY_NORMAL
+            val maxLatencyUs = if (effectiveRealtime) 0 else BACKGROUND_BATCH_LATENCY_US
+
+            val registered = try {
+                manager.registerListener(this, sensor, delayUs, maxLatencyUs)
+            } catch (_: Exception) {
+                false
+            }
+            isListening = registered
+            isRealtimeMode = effectiveRealtime
+            if (registered) {
+                runCatching { manager.flush(this) }
+            }
+        }
     }
 
     fun stopListening() {
-        if (!isListening) return
-        sensorManager?.unregisterListener(this)
-        isListening = false
+        synchronized(stateLock) {
+            isForegroundUiActive = false
+            isBackgroundServiceActive = false
+            if (!isListening) return
+            runCatching { sensorManager?.unregisterListener(this) }
+            isListening = false
+            isRealtimeMode = false
+        }
     }
 
     /**
      * Performs a fast one-shot read of the hardware `TYPE_STEP_COUNTER` DSP without keeping any
-     * background service or persistent sensor listener alive. Returns the updated daily step count.
+     * background service or persistent sensor listener alive.
+     *
+     * @param isMidnightAnchor When invoked by the `00:01` midnight rollover alarm, credits any
+     *   final late-evening delta to yesterday's Room record and cleanly rebases today to `0`.
      */
-    suspend fun syncOnceNow(timeoutMs: Long = 2_000L): Int {
+    suspend fun syncOnceNow(
+        timeoutMs: Long = 2_500L,
+        isMidnightAnchor: Boolean = false
+    ): Int {
         loadSavedTodaySteps()
         pruneOldHistoryIfDue()
         val counter = stepCounterSensor ?: return _todaySteps.value
         val manager = sensorManager ?: return _todaySteps.value
         if (!hasPermission()) return _todaySteps.value
 
-        if (isListening) {
+        if (isListening && !isMidnightAnchor) {
             runCatching { manager.flush(this) }
+            delay(250L)
             return _todaySteps.value
         }
 
-        val reading = CompletableDeferred<Long?>()
+        val reading = CompletableDeferred<Pair<Long, Long>?>()
         val oneShotListener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent?) {
                 val raw = event?.values?.firstOrNull()?.toLong()
                 if (raw != null && !reading.isCompleted) {
-                    reading.complete(raw)
+                    reading.complete(raw to event.timestamp)
                 }
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -110,7 +209,7 @@ class StepCounterManager(
             manager.registerListener(
                 oneShotListener,
                 counter,
-                SensorManager.SENSOR_DELAY_NORMAL,
+                SensorManager.SENSOR_DELAY_UI,
                 0
             )
         } catch (_: Exception) {
@@ -120,9 +219,17 @@ class StepCounterManager(
         if (!registered) return _todaySteps.value
 
         try {
-            val rawSteps = withTimeoutOrNull(timeoutMs) { reading.await() }
-            if (rawSteps != null) {
-                calculateDailySteps(rawSteps)
+            // Explicitly flush the hardware FIFO: several Xiaomi / MediaTek HALs won't emit the
+            // cached counter on registerListener() until flush() is called.
+            runCatching { manager.flush(oneShotListener) }
+            val result = withTimeoutOrNull(timeoutMs) { reading.await() }
+            if (result != null) {
+                val (rawSteps, eventTsNs) = result
+                if (isMidnightAnchor) {
+                    applyMidnightAnchor(rawSteps, eventTsNs)
+                } else {
+                    processStepCounterEvent(rawSteps, eventTsNs)
+                }
             }
         } finally {
             runCatching { manager.unregisterListener(oneShotListener) }
@@ -135,7 +242,7 @@ class StepCounterManager(
         when (event.sensor.type) {
             Sensor.TYPE_STEP_COUNTER -> {
                 val rawSteps = event.values.firstOrNull()?.toLong() ?: return
-                calculateDailySteps(rawSteps)
+                processStepCounterEvent(rawSteps, event.timestamp)
             }
             Sensor.TYPE_STEP_DETECTOR -> {
                 if (stepCounterSensor == null) {
@@ -149,104 +256,244 @@ class StepCounterManager(
 
     fun loadSavedTodaySteps() {
         val today = getTodayDateString()
-        val savedDate = prefs.getString(KEY_LAST_STEP_DATE, null)
-        if (savedDate == today) {
-            _todaySteps.value = prefs.getInt(KEY_TODAY_STEPS, 0)
-        } else {
-            _todaySteps.value = 0
+        val stepsToEmit: Int
+        var selfHealedCorrupt = false
+
+        synchronized(stateLock) {
+            val savedDate = prefs.getString(KEY_LAST_STEP_DATE, null)
+            val savedSteps = prefs.getInt(KEY_TODAY_STEPS, 0)
+            if (savedDate == today) {
+                if (savedSteps > MAX_SANE_DAILY_STEPS || savedSteps < 0) {
+                    // Self-heal runaway counts caused by legacy false-reboot bug (e.g. 449k steps)
+                    Log.w(TAG, "Self-healing corrupted daily step count ($savedSteps) on $today")
+                    prefs.edit()
+                        .putInt(KEY_TODAY_STEPS, 0)
+                        .remove(KEY_LAST_RAW_STEPS)
+                        .remove(KEY_LAST_EVENT_TS_NS)
+                        .apply()
+                    stepsToEmit = 0
+                    selfHealedCorrupt = true
+                } else {
+                    stepsToEmit = savedSteps
+                }
+            } else {
+                stepsToEmit = 0
+            }
+        }
+
+        _todaySteps.value = stepsToEmit
+        if (selfHealedCorrupt) {
+            persistStepsToRoom(today, 0)
+            com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
         }
     }
 
-    private fun calculateDailySteps(rawSteps: Long) {
-        val today = getTodayDateString()
-        val savedDate = prefs.getString(KEY_LAST_STEP_DATE, null)
-        val lastRaw = prefs.getLong(KEY_LAST_RAW_STEPS, -1L)
-        var todayStepsCount = prefs.getInt(KEY_TODAY_STEPS, 0)
+    private fun processStepCounterEvent(rawSteps: Long, eventTimestampNs: Long) {
+        val nowWallMs = System.currentTimeMillis()
+        val elapsedRealtimeMs = SystemClock.elapsedRealtime()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
 
-        // Reset if new day arrives. On the first reading of a new day we also rebase the
-        // raw baseline to `rawSteps` (by skipping the delta below), otherwise steps taken
-        // late yesterday / overnight get wrongly credited to today.
-        val isNewDay = savedDate != today
-        if (isNewDay) {
-            todayStepsCount = 0
+        val engineResult: StepCounterEngine.Result
+        val previousSteps: Int
+
+        synchronized(stateLock) {
+            val prevState = readStateLocked()
+            previousSteps = if (prevState.dateString == today.toString()) prevState.todaySteps else -1
+            engineResult = StepCounterEngine.processReading(
+                prev = prevState,
+                reading = StepCounterEngine.Reading(
+                    rawSteps = rawSteps,
+                    eventTimestampNs = eventTimestampNs,
+                    nowWallMs = nowWallMs,
+                    elapsedRealtimeMs = elapsedRealtimeMs,
+                    bootCount = currentBootCount,
+                    todayDate = today,
+                    zone = zone
+                )
+            )
+            writeStateLocked(engineResult.nextState)
         }
 
-        val previousTodaySteps = if (isNewDay) -1 else todayStepsCount
-        if (lastRaw != -1L && !isNewDay) {
-            val delta = if (rawSteps >= lastRaw) {
-                rawSteps - lastRaw
+        if (engineResult.ignoredReason != null) {
+            Log.d(
+                TAG,
+                "Step event note=${engineResult.ignoredReason} raw=$rawSteps today=${engineResult.nextState.todaySteps}"
+            )
+        }
+
+        val newTodaySteps = engineResult.nextState.todaySteps
+        _todaySteps.value = newTodaySteps
+
+        if (newTodaySteps != previousSteps || engineResult.isNewDay) {
+            persistStepsToRoom(today.format(DateTimeFormatter.ISO_LOCAL_DATE), newTodaySteps)
+            com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(
+                context,
+                force = engineResult.isNewDay
+            )
+        }
+    }
+
+    /**
+     * Runs right after midnight (`00:01`): flushes any final late-night steps to yesterday's
+     * Room record, then anchors `today` at `0` with `lastRaw = rawSteps` so morning steps count
+     * accurately from 00:00:00 even when the app stays closed overnight.
+     */
+    private fun applyMidnightAnchor(rawSteps: Long, eventTimestampNs: Long) {
+        val nowWallMs = System.currentTimeMillis()
+        val elapsedRealtimeMs = SystemClock.elapsedRealtime()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val todayStr = today.format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val yesterday = today.minusDays(1)
+        val yesterdayStr = yesterday.format(DateTimeFormatter.ISO_LOCAL_DATE)
+
+        var flushedYesterdaySteps: Int? = null
+        val finalTodaySteps: Int
+
+        synchronized(stateLock) {
+            val prevState = readStateLocked()
+            if (prevState.dateString == todayStr) {
+                // Already rolled over to today; process normally instead of wiping today's steps.
+                val res = StepCounterEngine.processReading(
+                    prev = prevState,
+                    reading = StepCounterEngine.Reading(
+                        rawSteps = rawSteps,
+                        eventTimestampNs = eventTimestampNs,
+                        nowWallMs = nowWallMs,
+                        elapsedRealtimeMs = elapsedRealtimeMs,
+                        bootCount = currentBootCount,
+                        todayDate = today,
+                        zone = zone
+                    )
+                )
+                writeStateLocked(res.nextState)
+                finalTodaySteps = res.nextState.todaySteps
             } else {
-                // Device rebooted: sensor reset to 0
-                rawSteps
+                // Flush final late-night steps to yesterday if prevState was yesterday
+                if (prevState.dateString == yesterdayStr) {
+                    val flushRes = StepCounterEngine.processReading(
+                        prev = prevState,
+                        reading = StepCounterEngine.Reading(
+                            rawSteps = rawSteps,
+                            eventTimestampNs = eventTimestampNs,
+                            nowWallMs = nowWallMs,
+                            elapsedRealtimeMs = elapsedRealtimeMs,
+                            bootCount = currentBootCount,
+                            todayDate = yesterday,
+                            zone = zone
+                        )
+                    )
+                    if (flushRes.deltaApplied > 0) {
+                        flushedYesterdaySteps = flushRes.nextState.todaySteps
+                    }
+                }
+                // Anchor fresh day at 0 with exact midnight hardware baseline
+                val anchorState = StepCounterEngine.State(
+                    dateString = todayStr,
+                    todaySteps = 0,
+                    lastRawSteps = rawSteps,
+                    lastBootCount = currentBootCount,
+                    lastBootEpochMs = nowWallMs - elapsedRealtimeMs,
+                    lastEventTimestampNs = eventTimestampNs,
+                    lastUpdateWallMs = nowWallMs
+                )
+                writeStateLocked(anchorState)
+                finalTodaySteps = 0
             }
-
-            if (delta in 1..100_000) {
-                todayStepsCount += delta.toInt()
-            }
-        } else if (isNewDay && lastRaw > 0L && rawSteps in 1..100_000 && rawSteps < lastRaw) {
-            // Device rebooted after midnight before the first step read of the day:
-            // rawSteps reflects steps accumulated since today's boot.
-            todayStepsCount = rawSteps.toInt()
         }
 
-        prefs.edit()
-            .putLong(KEY_LAST_RAW_STEPS, rawSteps)
-            .putInt(KEY_TODAY_STEPS, todayStepsCount)
-            .putString(KEY_LAST_STEP_DATE, today)
-            .apply()
-
-        _todaySteps.value = todayStepsCount
-        if (todayStepsCount != previousTodaySteps) {
-            persistTodayStepsToRoom(today, todayStepsCount)
-            com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = isNewDay)
-        }
+        flushedYesterdaySteps?.let { persistStepsToRoom(yesterdayStr, it) }
+        _todaySteps.value = finalTodaySteps
+        persistStepsToRoom(todayStr, finalTodaySteps)
+        com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
     }
 
     private fun handleStepDetectorEvent() {
         val today = getTodayDateString()
-        val savedDate = prefs.getString(KEY_LAST_STEP_DATE, null)
-        var todayStepsCount = if (savedDate == today) prefs.getInt(KEY_TODAY_STEPS, 0) else 0
+        val updatedCount: Int
+        synchronized(stateLock) {
+            val savedDate = prefs.getString(KEY_LAST_STEP_DATE, null)
+            val base = if (savedDate == today) prefs.getInt(KEY_TODAY_STEPS, 0).coerceIn(0, MAX_SANE_DAILY_STEPS) else 0
+            updatedCount = (base + 1).coerceAtMost(MAX_SANE_DAILY_STEPS)
+            prefs.edit()
+                .putInt(KEY_TODAY_STEPS, updatedCount)
+                .putString(KEY_LAST_STEP_DATE, today)
+                .putLong(KEY_LAST_UPDATE_WALL_MS, System.currentTimeMillis())
+                .apply()
+        }
 
-        todayStepsCount += 1
-
-        prefs.edit()
-            .putInt(KEY_TODAY_STEPS, todayStepsCount)
-            .putString(KEY_LAST_STEP_DATE, today)
-            .apply()
-
-        _todaySteps.value = todayStepsCount
-        persistTodayStepsToRoom(today, todayStepsCount)
+        _todaySteps.value = updatedCount
+        persistStepsToRoom(today, updatedCount)
         com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = false)
     }
 
     fun resetLocalTodayState() {
-        prefs.edit()
-            .remove(KEY_TODAY_STEPS)
-            .remove(KEY_LAST_STEP_DATE)
-            .remove(KEY_LAST_RAW_STEPS)
-            .apply()
+        val today = getTodayDateString()
+        synchronized(stateLock) {
+            prefs.edit()
+                .remove(KEY_TODAY_STEPS)
+                .remove(KEY_LAST_STEP_DATE)
+                .remove(KEY_LAST_RAW_STEPS)
+                .remove(KEY_LAST_BOOT_COUNT)
+                .remove(KEY_LAST_BOOT_EPOCH_MS)
+                .remove(KEY_LAST_EVENT_TS_NS)
+                .remove(KEY_LAST_UPDATE_WALL_MS)
+                .apply()
+        }
         _todaySteps.value = 0
+        persistStepsToRoom(today, 0)
         com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
     }
 
     fun syncTodayFromRestoredSteps(steps: Int, replaceExisting: Boolean) {
         val today = getTodayDateString()
-        val sanitized = steps.coerceAtLeast(0)
-        val targetSteps = if (replaceExisting) {
-            sanitized
-        } else {
-            maxOf(_todaySteps.value, sanitized)
+        val sanitized = steps.coerceIn(0, MAX_SANE_DAILY_STEPS)
+        val targetSteps: Int
+        synchronized(stateLock) {
+            targetSteps = if (replaceExisting) {
+                sanitized
+            } else {
+                maxOf(_todaySteps.value, sanitized)
+            }
+            prefs.edit()
+                .putInt(KEY_TODAY_STEPS, targetSteps)
+                .putString(KEY_LAST_STEP_DATE, today)
+                .remove(KEY_LAST_RAW_STEPS)
+                .remove(KEY_LAST_EVENT_TS_NS)
+                .putLong(KEY_LAST_UPDATE_WALL_MS, System.currentTimeMillis())
+                .apply()
         }
-        prefs.edit()
-            .putInt(KEY_TODAY_STEPS, targetSteps)
-            .putString(KEY_LAST_STEP_DATE, today)
-            .remove(KEY_LAST_RAW_STEPS)
-            .apply()
         _todaySteps.value = targetSteps
+        persistStepsToRoom(today, targetSteps)
         com.zenzeros.kimon.widget.DailyStepsWidgetProvider.updateAllWidgets(context, force = true)
     }
 
-    private fun persistTodayStepsToRoom(dateString: String, steps: Int) {
+    private fun readStateLocked(): StepCounterEngine.State {
+        return StepCounterEngine.State(
+            dateString = prefs.getString(KEY_LAST_STEP_DATE, null),
+            todaySteps = prefs.getInt(KEY_TODAY_STEPS, 0),
+            lastRawSteps = prefs.getLong(KEY_LAST_RAW_STEPS, -1L),
+            lastBootCount = prefs.getInt(KEY_LAST_BOOT_COUNT, -1),
+            lastBootEpochMs = prefs.getLong(KEY_LAST_BOOT_EPOCH_MS, -1L),
+            lastEventTimestampNs = prefs.getLong(KEY_LAST_EVENT_TS_NS, -1L),
+            lastUpdateWallMs = prefs.getLong(KEY_LAST_UPDATE_WALL_MS, -1L)
+        )
+    }
+
+    private fun writeStateLocked(state: StepCounterEngine.State) {
+        prefs.edit()
+            .putString(KEY_LAST_STEP_DATE, state.dateString)
+            .putInt(KEY_TODAY_STEPS, state.todaySteps)
+            .putLong(KEY_LAST_RAW_STEPS, state.lastRawSteps)
+            .putInt(KEY_LAST_BOOT_COUNT, state.lastBootCount)
+            .putLong(KEY_LAST_BOOT_EPOCH_MS, state.lastBootEpochMs)
+            .putLong(KEY_LAST_EVENT_TS_NS, state.lastEventTimestampNs)
+            .putLong(KEY_LAST_UPDATE_WALL_MS, state.lastUpdateWallMs)
+            .apply()
+    }
+
+    private fun persistStepsToRoom(dateString: String, steps: Int) {
         val dao = stepRecordDao ?: return
         scope.launch {
             try {
@@ -322,9 +569,17 @@ class StepCounterManager(
     }
 
     companion object {
+        private const val TAG = "StepCounterManager"
+        private const val BACKGROUND_BATCH_LATENCY_US = 10_000_000 // 10s batching (0 wakeups when idle)
+        private const val MAX_SANE_DAILY_STEPS = 120_000
+
         private const val KEY_LAST_STEP_DATE = "step_last_date"
         private const val KEY_LAST_RAW_STEPS = "step_last_raw"
         private const val KEY_TODAY_STEPS = "step_today_steps"
+        private const val KEY_LAST_BOOT_COUNT = "step_last_boot_count"
+        private const val KEY_LAST_BOOT_EPOCH_MS = "step_last_boot_epoch_ms"
+        private const val KEY_LAST_EVENT_TS_NS = "step_last_event_ts_ns"
+        private const val KEY_LAST_UPDATE_WALL_MS = "step_last_update_wall_ms"
         private const val KEY_HISTORY_PREFIX = "step_hist_"
         private const val KEY_HIST_MIGRATED_TO_ROOM = "step_hist_migrated_to_room"
         private const val KEY_LAST_PRUNE = "step_last_prune"

@@ -40,7 +40,10 @@ class StepCounterService : Service() {
     // (unlike coroutine delay() which pauses during Doze deep sleep).
     private val dateChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            (applicationContext as? KimonApplication)?.stepCounterManager?.loadSavedTodaySteps()
+            val app = applicationContext as? KimonApplication ?: return
+            app.applicationScope.launch {
+                app.stepCounterManager.syncOnceNow(isMidnightAnchor = true)
+            }
         }
     }
 
@@ -75,7 +78,7 @@ class StepCounterService : Service() {
             stopSelf()
             return
         }
-        kimonApp.stepCounterManager.startListening()
+        kimonApp.stepCounterManager.setBackgroundServiceActive(true)
 
         serviceScope.launch {
             var lastNotifiedSteps = -1
@@ -103,8 +106,8 @@ class StepCounterService : Service() {
                 val goalChanged = goal != lastNotifiedGoal
                 val resetOrDropped = steps < lastNotifiedSteps
                 val justReachedGoal = steps >= goal && lastNotifiedSteps < goal
-                val significantDelta = kotlin.math.abs(steps - lastNotifiedSteps) >= 25
-                val staleEnough = now - lastNotifyAt >= 60_000L
+                val significantDelta = kotlin.math.abs(steps - lastNotifiedSteps) >= 5
+                val staleEnough = now - lastNotifyAt >= 10_000L
 
                 val shouldPostNow = isFirstEmit ||
                     goalChanged ||
@@ -120,11 +123,11 @@ class StepCounterService : Service() {
                     lastNotifyAt = now
                     postOngoingUpdate(steps, goal)
                 } else if (steps != lastNotifiedSteps) {
-                    // Schedule a trailing flush so the notification never stays frozen
-                    // at an old count after the user stops walking.
+                    // Schedule a fast trailing flush so the notification reflects the final
+                    // step count within 5s after the user pauses walking.
                     trailingUpdateJob?.cancel()
                     trailingUpdateJob = serviceScope.launch {
-                        delay(30_000L)
+                        delay(5_000L)
                         lastNotifiedSteps = steps
                         lastNotifiedGoal = goal
                         lastNotifyAt = System.currentTimeMillis()
@@ -161,7 +164,7 @@ class StepCounterService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        kimonApp.stepCounterManager.startListening()
+        kimonApp.stepCounterManager.setBackgroundServiceActive(true)
         return START_STICKY
     }
 
@@ -169,7 +172,7 @@ class StepCounterService : Service() {
         super.onTaskRemoved(rootIntent)
         val kimonApp = applicationContext as? KimonApplication
         if (kimonApp?.stepCounterManager?.hasPermission() == true) {
-            kimonApp.stepCounterManager.startListening()
+            kimonApp.stepCounterManager.setBackgroundServiceActive(true)
         }
     }
 
@@ -184,7 +187,7 @@ class StepCounterService : Service() {
         trailingUpdateJob?.cancel()
         serviceScope.cancel()
         val kimonApp = applicationContext as? KimonApplication
-        kimonApp?.stepCounterManager?.stopListening()
+        kimonApp?.stepCounterManager?.setBackgroundServiceActive(false)
     }
 
     private fun buildOngoingNotification(steps: Int, goal: Int): Notification {

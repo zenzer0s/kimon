@@ -141,10 +141,10 @@ class StepViewModel(
                 if (liveNotif) {
                     StepSyncScheduler.cancel(stepCounterManager.context)
                     StepCounterService.start(stepCounterManager.context)
+                    stepCounterManager.setForegroundActive(true)
                 } else {
                     StepCounterService.stop(stepCounterManager.context)
-                    stepCounterManager.syncOnceNow()
-                    stepCounterManager.startListening()
+                    stepCounterManager.setForegroundActive(true)
                     StepSyncScheduler.schedule(stepCounterManager.context)
                 }
             }

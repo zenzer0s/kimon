@@ -81,12 +81,13 @@ class MainActivity : ComponentActivity() {
                     if (settings.stepLiveNotificationEnabled.first()) {
                         StepSyncScheduler.cancel(kimonApp)
                         StepCounterService.start(kimonApp)
+                        // Upgrade to 0us real-time updates while the app is open on screen
+                        kimonApp.stepCounterManager.setForegroundActive(true)
                     } else {
                         StepCounterService.stop(kimonApp)
-                        // Read hardware step counter immediately and listen only while app is open;
-                        // periodic 30-min sync keeps widgets & Room fresh at 0 MB idle RAM.
-                        kimonApp.stepCounterManager.syncOnceNow()
-                        kimonApp.stepCounterManager.startListening()
+                        // Real-time 0us listening while app is open; periodic 30-min sync + 00:01
+                        // midnight anchor keeps widgets & Room fresh at 0 MB idle RAM.
+                        kimonApp.stepCounterManager.setForegroundActive(true)
                         StepSyncScheduler.schedule(kimonApp)
                     }
                 }
@@ -108,9 +109,9 @@ class MainActivity : ComponentActivity() {
         val kimonApp = applicationContext as? KimonApplication ?: return
         kimonApp.applicationScope.launch {
             try {
-                if (!kimonApp.userSettingsRepository.stepLiveNotificationEnabled.first()) {
-                    kimonApp.stepCounterManager.stopListening()
-                }
+                // Automatically downgrades to 10s batching if StepCounterService is active,
+                // or unregisters completely for 0 MB idle RAM if live notification is off.
+                kimonApp.stepCounterManager.setForegroundActive(false)
             } catch (_: Exception) {}
         }
     }
