@@ -332,6 +332,23 @@ class SettingsViewModel(
         userSettingsRepository.setFocusScreenStyle(style)
     }
 
+    fun applyAppStylePreset(preset: String) = viewModelScope.launch {
+        when (preset) {
+            "EDITORIAL" -> {
+                userSettingsRepository.setWellnessScreenStyle(com.zenzeros.kimon.ui.theme.WellnessScreenStyle.EDITORIAL)
+                userSettingsRepository.setHabitScreenStyle(com.zenzeros.kimon.ui.theme.HabitScreenStyle.EDITORIAL)
+                userSettingsRepository.setFocusScreenStyle(com.zenzeros.kimon.ui.theme.FocusScreenStyle.EDITORIAL)
+                userSettingsRepository.setWidgetStyle(com.zenzeros.kimon.widget.WidgetStyle.EDITORIAL)
+            }
+            "PIXEL" -> {
+                userSettingsRepository.setWellnessScreenStyle(com.zenzeros.kimon.ui.theme.WellnessScreenStyle.PIXEL_EXPRESSIVE)
+                userSettingsRepository.setHabitScreenStyle(com.zenzeros.kimon.ui.theme.HabitScreenStyle.PIXEL_EXPRESSIVE)
+                userSettingsRepository.setFocusScreenStyle(com.zenzeros.kimon.ui.theme.FocusScreenStyle.PIXEL_EXPRESSIVE)
+                userSettingsRepository.setWidgetStyle(com.zenzeros.kimon.widget.WidgetStyle.PIXEL_EXPRESSIVE)
+            }
+        }
+    }
+
     fun setWorkDuration(minutes: Int) = viewModelScope.launch {
         userSettingsRepository.setWorkDurationMinutes(minutes.coerceIn(1, 180))
     }

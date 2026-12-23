@@ -45,6 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenzeros.kimon.R
+import com.zenzeros.kimon.ui.habit.EditorialPalette
+import com.zenzeros.kimon.ui.habit.rememberEditorialPalette
 import com.zenzeros.kimon.ui.theme.CustomColors
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
 
@@ -59,16 +61,18 @@ fun KimonSidebarSheet(
     activeWorkspace: KimonWorkspace,
     isTimerActive: Boolean,
     formattedTimer: String,
+    isEditorial: Boolean = false,
     onSelectWorkspace: (KimonWorkspace) -> Unit,
     onOpenSettings: () -> Unit,
     onProfileClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    val editorialPalette = rememberEditorialPalette()
 
     ModalDrawerSheet(
         drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        drawerContainerColor = if (isEditorial) editorialPalette.bg else MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = modifier.width(304.dp)
     ) {
         Column(
@@ -84,8 +88,9 @@ fun KimonSidebarSheet(
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onProfileClick()
                 },
-                shape = RoundedCornerShape(22.dp),
-                color = CustomColors.cardContainerColor,
+                shape = RoundedCornerShape(if (isEditorial) 18.dp else 22.dp),
+                color = if (isEditorial) editorialPalette.emptyFill else CustomColors.cardContainerColor,
+                border = if (isEditorial) androidx.compose.foundation.BorderStroke(1.dp, editorialPalette.hairline) else null,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -98,14 +103,14 @@ fun KimonSidebarSheet(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(MaterialShapes.Cookie7Sided.toShape())
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .clip(if (isEditorial) CircleShape else MaterialShapes.Cookie7Sided.toShape())
+                            .background(if (isEditorial) editorialPalette.hairline else MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_profile),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            tint = if (isEditorial) editorialPalette.fg else MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -120,19 +125,19 @@ fun KimonSidebarSheet(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 15.sp
                             ),
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = if (isEditorial) editorialPalette.fg else MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             text = stringResource(R.string.sidebar_sign_in_desc),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isEditorial) editorialPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
 
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        color = if (isEditorial) editorialPalette.hairline else MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = if (isEditorial) editorialPalette.fgSoft else MaterialTheme.colorScheme.onSecondaryContainer
                     ) {
                         Text(
                             text = stringResource(R.string.sidebar_coming_soon),
@@ -147,12 +152,13 @@ fun KimonSidebarSheet(
             }
 
             Text(
-                text = stringResource(R.string.sidebar_spaces),
+                text = if (isEditorial) stringResource(R.string.sidebar_spaces).uppercase() else stringResource(R.string.sidebar_spaces),
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.4.sp
+                    fontWeight = if (isEditorial) FontWeight.Bold else FontWeight.SemiBold,
+                    fontSize = if (isEditorial) 10.5.sp else 12.sp,
+                    letterSpacing = if (isEditorial) 1.4.sp else 0.4.sp
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isEditorial) editorialPalette.muted else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 12.dp, top = 20.dp, bottom = 8.dp)
             )
 
@@ -162,6 +168,7 @@ fun KimonSidebarSheet(
                 title = stringResource(R.string.tab_focus),
                 subtitle = stringResource(R.string.sidebar_focus_desc),
                 selected = activeWorkspace == KimonWorkspace.FOCUS,
+                editorialPalette = if (isEditorial) editorialPalette else null,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelectWorkspace(KimonWorkspace.FOCUS)
@@ -170,18 +177,28 @@ fun KimonSidebarSheet(
                     {
                         Surface(
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.tertiaryContainer
+                            color = if (isEditorial) {
+                                if (activeWorkspace == KimonWorkspace.FOCUS) editorialPalette.navActiveFg.copy(alpha = 0.12f)
+                                else editorialPalette.hairline
+                            } else {
+                                MaterialTheme.colorScheme.tertiaryContainer
+                            }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
+                                val badgeFg = if (isEditorial) {
+                                    if (activeWorkspace == KimonWorkspace.FOCUS) editorialPalette.navActiveFg else editorialPalette.fg
+                                } else {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                }
                                 Box(
                                     modifier = Modifier
                                         .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.onTertiaryContainer)
+                                        .background(badgeFg)
                                 )
                                 Text(
                                     text = formattedTimer,
@@ -189,7 +206,7 @@ fun KimonSidebarSheet(
                                         fontWeight = FontWeight.Bold,
                                         fontFeatureSettings = "tnum"
                                     ),
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    color = badgeFg
                                 )
                             }
                         }
@@ -207,6 +224,7 @@ fun KimonSidebarSheet(
                 title = stringResource(R.string.tab_sleep),
                 subtitle = stringResource(R.string.sidebar_sleep_desc),
                 selected = activeWorkspace == KimonWorkspace.SLEEP,
+                editorialPalette = if (isEditorial) editorialPalette else null,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelectWorkspace(KimonWorkspace.SLEEP)
@@ -221,6 +239,7 @@ fun KimonSidebarSheet(
                 title = stringResource(R.string.sidebar_habits),
                 subtitle = stringResource(R.string.sidebar_habits_desc),
                 selected = activeWorkspace == KimonWorkspace.HABITS,
+                editorialPalette = if (isEditorial) editorialPalette else null,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelectWorkspace(KimonWorkspace.HABITS)
@@ -230,7 +249,7 @@ fun KimonSidebarSheet(
             Spacer(modifier = Modifier.weight(1f))
 
             HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                color = if (isEditorial) editorialPalette.hairline else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
                 modifier = Modifier.padding(vertical = 10.dp)
             )
 
@@ -240,6 +259,7 @@ fun KimonSidebarSheet(
                 title = stringResource(R.string.title_settings),
                 subtitle = null,
                 selected = false,
+                editorialPalette = if (isEditorial) editorialPalette else null,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onOpenSettings()
@@ -255,7 +275,7 @@ fun KimonSidebarSheet(
                     fontSize = 12.sp,
                     letterSpacing = 0.2.sp
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                color = if (isEditorial) editorialPalette.dim else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                 modifier = Modifier.padding(start = 14.dp, bottom = 2.dp)
             )
         }
@@ -269,23 +289,26 @@ private fun SidebarWorkspaceItem(
     subtitle: String?,
     selected: Boolean,
     onClick: () -> Unit,
+    editorialPalette: EditorialPalette? = null,
     enabledAlpha: Float = 1f,
     trailing: (@Composable () -> Unit)? = null
 ) {
     val containerColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            Color.Transparent
+        targetValue = when {
+            editorialPalette != null && selected -> editorialPalette.navActiveBg
+            editorialPalette != null -> Color.Transparent
+            selected -> MaterialTheme.colorScheme.secondaryContainer
+            else -> Color.Transparent
         },
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "sidebarItemBg"
     )
     val contentColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurface
+        targetValue = when {
+            editorialPalette != null && selected -> editorialPalette.navActiveFg
+            editorialPalette != null -> editorialPalette.fg
+            selected -> MaterialTheme.colorScheme.onSecondaryContainer
+            else -> MaterialTheme.colorScheme.onSurface
         },
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
         label = "sidebarItemContent"

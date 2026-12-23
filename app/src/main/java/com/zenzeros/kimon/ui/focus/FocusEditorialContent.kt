@@ -70,6 +70,7 @@ internal fun FocusEditorialContent(
     currentMode: PomodoroMode,
     currentSessionIndex: Int,
     totalDailySessions: Int,
+    dialTickAnimation: Boolean = false,
     selectedTag: TagEntity?,
     onOpenDrawer: (() -> Unit)?,
     onOpenTagSheet: () -> Unit,
@@ -86,10 +87,17 @@ internal fun FocusEditorialContent(
 
     val animatedProgress by animateFloatAsState(
         targetValue = rawProgress,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        animationSpec = if (dialTickAnimation && isRunning) {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessHigh
+            )
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        },
         label = "editorialChronometerProgress"
     )
 

@@ -105,6 +105,7 @@ fun FocusScreen(
             currentMode = currentMode,
             currentSessionIndex = currentSessionIndex,
             totalDailySessions = totalDailySessions,
+            dialTickAnimation = dialTickAnimation,
             selectedTag = selectedTag,
             onOpenDrawer = onOpenDrawer,
             onOpenTagSheet = { isTagSheetOpen = true },

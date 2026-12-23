@@ -399,6 +399,7 @@ fun KimonApp(
                     onSetWellnessScreenStyle = { settingsViewModel.setWellnessScreenStyle(it) },
                     onSetHabitScreenStyle = { settingsViewModel.setHabitScreenStyle(it) },
                     onSetFocusScreenStyle = { settingsViewModel.setFocusScreenStyle(it) },
+                    onApplyAppStylePreset = { settingsViewModel.applyAppStylePreset(it) },
                     onBack = navigateBack
                 )
             }
@@ -454,10 +455,16 @@ fun KimonApp(
                 drawerState = drawerState,
                 gesturesEnabled = !isSettingsOpen,
                 drawerContent = {
+                    val isEditorialDrawer = when (activeWorkspace) {
+                        KimonWorkspace.FOCUS -> settingsState.focusScreenStyle == FocusScreenStyle.EDITORIAL
+                        KimonWorkspace.SLEEP -> settingsState.wellnessScreenStyle == WellnessScreenStyle.EDITORIAL
+                        KimonWorkspace.HABITS -> settingsState.habitScreenStyle == HabitScreenStyle.EDITORIAL
+                    }
                     KimonSidebarSheet(
                         activeWorkspace = activeWorkspace,
                         isTimerActive = pomodoroUiState.timerStatus != TimerStatus.IDLE,
                         formattedTimer = pomodoroUiState.formattedTime,
+                        isEditorial = isEditorialDrawer,
                         onSelectWorkspace = { workspace ->
                             activeWorkspace = workspace
                             coroutineScope.launch { drawerState.close() }

@@ -281,68 +281,87 @@ fun TimerSettingsScreen(
             // ==========================================
             SettingsSectionHeader(title = "Clock style")
 
-            val isDial = state.clockStyle == "DIAL"
-            val clockGroupCount = if (isDial) 2 else 1
-            val clockOptions = remember {
-                listOf("DIAL" to "Dial", "FLIP" to "Flip", "WAVY" to "Wavy Ring")
-            }
-            val currentClockIndex = clockOptions.indexOfFirst { it.first == state.clockStyle }.coerceAtLeast(0)
-
-            SegmentedListItem(
-                content = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                    ) {
-                        clockOptions.forEachIndexed { optIndex, (styleKey, title) ->
-                            val isSelected = currentClockIndex == optIndex
-                            ToggleButton(
-                                checked = isSelected,
-                                onCheckedChange = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSetClockStyle(styleKey)
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .semantics { role = Role.RadioButton },
-                                colors = ToggleButtonDefaults.colors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    checkedContainerColor = MaterialTheme.colorScheme.primary,
-                                    checkedContentColor = MaterialTheme.colorScheme.onPrimary
-                                ),
-                                shapes = when (optIndex) {
-                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                    clockOptions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                }
-                            ) {
-                                Text(
-                                    text = title,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                },
-                colors = listItemColors,
-                shapes = segmentedListItemShapes(0, clockGroupCount)
-            )
-
-            if (isDial) {
+            val isEditorialFocus = state.focusScreenStyle == com.zenzeros.kimon.ui.theme.FocusScreenStyle.EDITORIAL
+            if (isEditorialFocus) {
+                Text(
+                    text = "Editorial Swiss chronometer is active. Switch Focus style in Appearance to use Dial, Flip, or Wavy Ring.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                )
                 SettingsSwitchListItem(
                     title = stringResource(R.string.settings_dial_tick_motion),
                     subtitle = stringResource(R.string.settings_dial_tick_motion_desc),
                     iconRes = R.drawable.ic_dial_motion,
                     checked = state.dialTickAnimation,
-                    index = 1,
-                    count = clockGroupCount,
+                    index = 0,
+                    count = 1,
                     onCheckedChange = onToggleDialTickAnimation
                 )
+            } else {
+                val isDial = state.clockStyle == "DIAL"
+                val clockGroupCount = if (isDial) 2 else 1
+                val clockOptions = remember {
+                    listOf("DIAL" to "Dial", "FLIP" to "Flip", "WAVY" to "Wavy Ring")
+                }
+                val currentClockIndex = clockOptions.indexOfFirst { it.first == state.clockStyle }.coerceAtLeast(0)
+
+                SegmentedListItem(
+                    content = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
+                        ) {
+                            clockOptions.forEachIndexed { optIndex, (styleKey, title) ->
+                                val isSelected = currentClockIndex == optIndex
+                                ToggleButton(
+                                    checked = isSelected,
+                                    onCheckedChange = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSetClockStyle(styleKey)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .semantics { role = Role.RadioButton },
+                                    colors = ToggleButtonDefaults.colors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        checkedContainerColor = MaterialTheme.colorScheme.primary,
+                                        checkedContentColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    shapes = when (optIndex) {
+                                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                        clockOptions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                    }
+                                ) {
+                                    Text(
+                                        text = title,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    colors = listItemColors,
+                    shapes = segmentedListItemShapes(0, clockGroupCount)
+                )
+
+                if (isDial) {
+                    SettingsSwitchListItem(
+                        title = stringResource(R.string.settings_dial_tick_motion),
+                        subtitle = stringResource(R.string.settings_dial_tick_motion_desc),
+                        iconRes = R.drawable.ic_dial_motion,
+                        checked = state.dialTickAnimation,
+                        index = 1,
+                        count = clockGroupCount,
+                        onCheckedChange = onToggleDialTickAnimation
+                    )
+                }
             }
 
             // ==========================================

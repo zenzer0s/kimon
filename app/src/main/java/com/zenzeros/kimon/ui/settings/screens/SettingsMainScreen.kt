@@ -23,11 +23,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +43,7 @@ import com.zenzeros.kimon.KimonApplication
 import com.zenzeros.kimon.R
 import com.zenzeros.kimon.service.notifications.KimonNotificationChannels
 import com.zenzeros.kimon.ui.components.bouncyScroll
+import com.zenzeros.kimon.ui.habit.HabitWheelTimePicker
 import com.zenzeros.kimon.ui.navigation.KimonNavKey
 import com.zenzeros.kimon.ui.settings.SettingsUiState
 import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
@@ -51,6 +51,10 @@ import com.zenzeros.kimon.ui.settings.components.SettingsNavListItem
 import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
 import com.zenzeros.kimon.ui.settings.components.SettingsSplitSwitchListItem
 import com.zenzeros.kimon.ui.sleep.SleepViewModel
+import com.zenzeros.kimon.ui.theme.FocusScreenStyle
+import com.zenzeros.kimon.ui.theme.HabitScreenStyle
+import com.zenzeros.kimon.ui.theme.WellnessScreenStyle
+import com.zenzeros.kimon.widget.WidgetStyle
 import java.text.NumberFormat
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -197,18 +201,22 @@ fun SettingsMainScreen(
         }
     }
 
-    // Dynamic live preference summaries (Google Pixel Settings pattern)
-    val clockStyleLabel = when (state.clockStyle) {
-        "FLIP" -> "Flip"
-        "WAVY" -> "Wavy"
-        else -> "Dial"
+    // Dynamic live preference summaries (concise & style-aware)
+    val clockStyleLabel = if (state.focusScreenStyle == FocusScreenStyle.EDITORIAL) {
+        "Editorial"
+    } else {
+        when (state.clockStyle) {
+            "FLIP" -> "Flip"
+            "WAVY" -> "Wavy"
+            else -> "Dial"
+        }
     }
-    val focusSummary = "${state.workDurationMinutes}m focus · ${state.shortBreakMinutes}m break · $clockStyleLabel"
+    val focusSummary = "${state.workDurationMinutes}m / ${state.shortBreakMinutes}m · $clockStyleLabel"
 
     val soundSummary = when {
-        state.soundEnabled && state.vibrationEnabled -> "${state.alarmSoundTitle} · Vibration on"
-        state.soundEnabled -> "${state.alarmSoundTitle} · Vibration off"
-        state.vibrationEnabled -> "Sound off · Vibration on"
+        state.soundEnabled && state.vibrationEnabled -> "${state.alarmSoundTitle} · Vibration"
+        state.soundEnabled -> state.alarmSoundTitle
+        state.vibrationEnabled -> "Vibration only"
         else -> "Silent"
     }
 
@@ -217,11 +225,23 @@ fun SettingsMainScreen(
         "DARK" -> stringResource(R.string.theme_dark)
         else -> stringResource(R.string.theme_system)
     }
-    val appThemeLabel = stringResource(state.appTheme.titleRes)
+    val isAllEditorial = state.wellnessScreenStyle == WellnessScreenStyle.EDITORIAL &&
+        state.habitScreenStyle == HabitScreenStyle.EDITORIAL &&
+        state.focusScreenStyle == FocusScreenStyle.EDITORIAL &&
+        state.widgetStyle == WidgetStyle.EDITORIAL
+    val isAllPixel = state.wellnessScreenStyle == WellnessScreenStyle.PIXEL_EXPRESSIVE &&
+        state.habitScreenStyle == HabitScreenStyle.PIXEL_EXPRESSIVE &&
+        state.focusScreenStyle == FocusScreenStyle.PIXEL_EXPRESSIVE &&
+        state.widgetStyle == WidgetStyle.PIXEL_EXPRESSIVE
+    val appStyleLabel = when {
+        isAllEditorial -> "Editorial"
+        isAllPixel -> "Pixel"
+        else -> "Mix & Match"
+    }
     val appearanceSummary = buildString {
-        append(themeModeLabel)
+        append(appStyleLabel)
         append(" · ")
-        append(appThemeLabel)
+        append(themeModeLabel)
         if (state.amoledBlack) append(" · AMOLED")
     }
 
@@ -229,7 +249,7 @@ fun SettingsMainScreen(
         val goalLabel = SleepViewModel.formatDuration(state.sleepGoalMinutes.toLong())
         if (state.healthConnectSyncEnabled) "$goalLabel goal · Health Connect" else "$goalLabel goal · Active"
     } else {
-        "Off · Tap to configure"
+        "Off"
     }
 
     val formattedStepGoal = remember(state.dailyStepGoal, locale) {
@@ -237,8 +257,8 @@ fun SettingsMainScreen(
     }
     val stepSummary = when {
         !isSensorAvailable -> "Sensor unavailable"
-        state.stepCounterEnabled -> "$formattedStepGoal steps/day · Active"
-        else -> "Off · Tap to configure"
+        state.stepCounterEnabled -> "$formattedStepGoal / day · Active"
+        else -> "Off"
     }
 
     val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
@@ -248,15 +268,15 @@ fun SettingsMainScreen(
             .format(DateTimeFormatter.ofPattern(pattern, locale))
     }
     val habitReminderSummary = if (state.habitReminderEnabled) {
-        stringResource(R.string.settings_habit_reminder_on, habitTimeLabel)
+        "Daily · $habitTimeLabel"
     } else {
-        stringResource(R.string.settings_habit_reminder_off)
+        "Off"
     }
 
     val aboutSummary = if (versionName.isNotEmpty()) {
-        "Version $versionName · Updates & links"
+        "v$versionName"
     } else {
-        "App info, donations & developer"
+        "App info & links"
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -284,11 +304,28 @@ fun SettingsMainScreen(
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             // ==========================================
-            // Group 1: Focus & Appearance
+            // Group 1: Personalization
             // ==========================================
             SettingsSectionHeader(
-                title = "Focus & appearance",
+                title = "Personalization",
                 topPadding = 4.dp
+            )
+
+            SettingsNavListItem(
+                title = stringResource(R.string.settings_section_appearance),
+                subtitle = appearanceSummary,
+                iconRes = R.drawable.palette,
+                index = 0,
+                count = 1,
+                onClick = { onNavigate(KimonNavKey.AppearanceSettings) }
+            )
+
+            // ==========================================
+            // Group 2: Focus
+            // ==========================================
+            SettingsSectionHeader(
+                title = "Focus",
+                topPadding = 18.dp
             )
 
             SettingsNavListItem(
@@ -296,7 +333,7 @@ fun SettingsMainScreen(
                 subtitle = focusSummary,
                 iconRes = R.drawable.ic_focus,
                 index = 0,
-                count = 3,
+                count = 2,
                 onClick = { onNavigate(KimonNavKey.TimerSettings) }
             )
 
@@ -305,23 +342,17 @@ fun SettingsMainScreen(
                 subtitle = soundSummary,
                 iconRes = R.drawable.ic_volume_up,
                 index = 1,
-                count = 3,
+                count = 2,
                 onClick = { onNavigate(KimonNavKey.AlarmSettings) }
             )
 
-            SettingsNavListItem(
-                title = stringResource(R.string.settings_section_appearance),
-                subtitle = appearanceSummary,
-                iconRes = R.drawable.palette,
-                index = 2,
-                count = 3,
-                onClick = { onNavigate(KimonNavKey.AppearanceSettings) }
+            // ==========================================
+            // Group 3: Trackers
+            // ==========================================
+            SettingsSectionHeader(
+                title = "Trackers",
+                topPadding = 18.dp
             )
-
-            // ==========================================
-            // Group 2: Health & Habits
-            // ==========================================
-            SettingsSectionHeader(title = "Health & habits")
 
             SettingsSplitSwitchListItem(
                 title = stringResource(R.string.settings_sleep_master_title),
@@ -358,13 +389,16 @@ fun SettingsMainScreen(
             )
 
             // ==========================================
-            // Group 3: Data & App
+            // Group 4: System
             // ==========================================
-            SettingsSectionHeader(title = "Data & app")
+            SettingsSectionHeader(
+                title = "System",
+                topPadding = 18.dp
+            )
 
             SettingsNavListItem(
                 title = stringResource(R.string.settings_section_data),
-                subtitle = "Export, restore & reset data",
+                subtitle = "Export, restore & reset",
                 iconRes = R.drawable.ic_backup,
                 index = 0,
                 count = 2,
@@ -385,19 +419,26 @@ fun SettingsMainScreen(
     }
 
     if (showHabitTimePicker) {
-        val timePickerState = rememberTimePickerState(
-            initialHour = state.habitReminderHour.coerceIn(0, 23),
-            initialMinute = state.habitReminderMinute.coerceIn(0, 59),
-            is24Hour = is24Hour
-        )
+        var pickedHour by remember(state.habitReminderHour) { mutableIntStateOf(state.habitReminderHour.coerceIn(0, 23)) }
+        var pickedMinute by remember(state.habitReminderMinute) { mutableIntStateOf(state.habitReminderMinute.coerceIn(0, 59)) }
         AlertDialog(
             onDismissRequest = { showHabitTimePicker = false },
             title = { Text(stringResource(R.string.settings_habit_reminder_title)) },
-            text = { TimePicker(state = timePickerState) },
+            text = {
+                HabitWheelTimePicker(
+                    hour = pickedHour,
+                    minute = pickedMinute,
+                    onTimeChanged = { h, m ->
+                        pickedHour = h
+                        pickedMinute = m
+                    },
+                    screenStyle = state.habitScreenStyle
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onSetHabitReminderTime(timePickerState.hour, timePickerState.minute)
+                        onSetHabitReminderTime(pickedHour, pickedMinute)
                         if (!state.habitReminderEnabled) {
                             handleToggleHabitReminder()
                         }
