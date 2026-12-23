@@ -131,6 +131,7 @@ import com.zenzeros.kimon.ui.settings.screens.TimerSettingsScreen
 import com.zenzeros.kimon.ui.sleep.SleepScreen
 import com.zenzeros.kimon.ui.step.StepScreen
 import com.zenzeros.kimon.ui.components.rememberHealthModularPalette
+import com.zenzeros.kimon.ui.theme.FocusScreenStyle
 import com.zenzeros.kimon.ui.theme.HabitScreenStyle
 import com.zenzeros.kimon.ui.theme.WellnessScreenStyle
 import com.zenzeros.kimon.ui.theme.CustomColors
@@ -397,6 +398,7 @@ fun KimonApp(
                     onSetWidgetStyle = { settingsViewModel.setWidgetStyle(it) },
                     onSetWellnessScreenStyle = { settingsViewModel.setWellnessScreenStyle(it) },
                     onSetHabitScreenStyle = { settingsViewModel.setHabitScreenStyle(it) },
+                    onSetFocusScreenStyle = { settingsViewModel.setFocusScreenStyle(it) },
                     onBack = navigateBack
                 )
             }
@@ -489,7 +491,9 @@ fun KimonApp(
                         (currentTabForHeader == KimonTab.SLEEP || currentTabForHeader == KimonTab.STEPS)
                     val isEditorialHabits = settingsState.habitScreenStyle == HabitScreenStyle.EDITORIAL &&
                         (currentTabForHeader == KimonTab.HABITS || currentTabForHeader == KimonTab.HABIT_STATS)
-                    val isEditorialChrome = isEditorialHabits || isEditorialWellness
+                    val isEditorialFocus = settingsState.focusScreenStyle == FocusScreenStyle.EDITORIAL &&
+                        (currentTabForHeader == KimonTab.PLAN || currentTabForHeader == KimonTab.FOCUS || currentTabForHeader == KimonTab.ANALYZE)
+                    val isEditorialChrome = isEditorialHabits || isEditorialWellness || isEditorialFocus
                     val rootSurfaceBg by animateColorAsState(
                         targetValue = when {
                             isHealthModularWellness -> healthPalette.bg
@@ -596,6 +600,8 @@ fun KimonApp(
                                         KimonTab.PLAN -> PlanScreen(
                                             isAddingTask = isPlanAddingTask,
                                             focusDurationMinutes = settingsState.workDurationMinutes,
+                                            screenStyle = settingsState.focusScreenStyle,
+                                            onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
                                             onOpenAddTask = { isPlanAddingTask = true },
                                             onDismissAddTask = { isPlanAddingTask = false }
                                         )
@@ -606,6 +612,10 @@ fun KimonApp(
                                             currentMode = pomodoroUiState.currentMode,
                                             clockStyle = settingsState.clockStyle,
                                             dialTickAnimation = settingsState.dialTickAnimation,
+                                            screenStyle = settingsState.focusScreenStyle,
+                                            currentSessionIndex = pomodoroUiState.currentSessionIndex,
+                                            totalDailySessions = pomodoroUiState.totalDailySessions,
+                                            onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
                                             selectedTag = pomodoroUiState.selectedTag,
                                             tags = allTags,
                                             onSelectTag = { tag -> pomodoroViewModel.selectTag(tag) },
@@ -616,7 +626,9 @@ fun KimonApp(
                                             onNavigateToFocus = {
                                                 activeWorkspace = KimonWorkspace.FOCUS
                                                 focusTabIndex = 0
-                                            }
+                                            },
+                                            screenStyle = settingsState.focusScreenStyle,
+                                            onOpenDrawer = { coroutineScope.launch { drawerState.open() } }
                                         )
                                         KimonTab.HABITS -> HabitTodayScreen(
                                             viewModel = habitViewModel,
@@ -728,7 +740,7 @@ fun KimonApp(
 
                     val isBreakTimer = pomodoroUiState.currentMode != com.zenzeros.kimon.ui.pomodoro.PomodoroMode.FOCUS
                     val useHealthDockChrome = isHealthModularWellness && !showTimerDock
-                    val useEditorialDockChrome = isEditorialChrome && !showTimerDock
+                    val useEditorialDockChrome = isEditorialChrome && (!showTimerDock || isEditorialFocus)
                     val dockToolbarContainerColor by animateColorAsState(
                         targetValue = when {
                             useHealthDockChrome -> healthPalette.navBg
@@ -1080,7 +1092,11 @@ fun KimonApp(
 
                                 val displayedFabMode = lastVisibleFabMode
                                 val isRunningFab = displayedFabMode == CompanionFabMode.TIMER_PAUSE
-                                val useEditorialFab = isEditorialHabits && displayedFabMode == CompanionFabMode.ADD_HABIT
+                                val useEditorialFab = (isEditorialHabits && displayedFabMode == CompanionFabMode.ADD_HABIT) ||
+                                    (isEditorialFocus && (displayedFabMode == CompanionFabMode.ADD_TASK ||
+                                        displayedFabMode == CompanionFabMode.TIMER_START ||
+                                        displayedFabMode == CompanionFabMode.TIMER_PAUSE ||
+                                        displayedFabMode == CompanionFabMode.TIMER_RESUME))
                                 val iconState = when (displayedFabMode) {
                                     CompanionFabMode.ADD_TASK,
                                     CompanionFabMode.ADD_HABIT -> MorphingActionIconState.ADD

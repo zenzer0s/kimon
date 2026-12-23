@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.zenzeros.kimon.service.pomodoro.PomodoroSettingsProvider
 import com.zenzeros.kimon.ui.theme.AppTheme
+import com.zenzeros.kimon.ui.theme.FocusScreenStyle
 import com.zenzeros.kimon.ui.theme.HabitScreenStyle
 import com.zenzeros.kimon.ui.theme.WellnessScreenStyle
 import kotlinx.coroutines.flow.Flow
@@ -54,6 +55,7 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         val WIDGET_STYLE = stringPreferencesKey("widget_style")
         val WELLNESS_SCREEN_STYLE = stringPreferencesKey("wellness_screen_style")
         val HABIT_SCREEN_STYLE = stringPreferencesKey("habit_screen_style")
+        val FOCUS_SCREEN_STYLE = stringPreferencesKey("focus_screen_style")
 
         // Sleep Monitor
         val SLEEP_MONITORING_ENABLED = booleanPreferencesKey("sleep_monitoring_enabled")
@@ -244,6 +246,10 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
         HabitScreenStyle.fromId(prefs[PreferencesKeys.HABIT_SCREEN_STYLE])
     }
 
+    val focusScreenStyle: Flow<FocusScreenStyle> = context.dataStore.data.map { prefs ->
+        FocusScreenStyle.fromId(prefs[PreferencesKeys.FOCUS_SCREEN_STYLE])
+    }
+
     val stepCounterEnabled: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[PreferencesKeys.STEP_COUNTER_ENABLED] ?: true
     }
@@ -286,6 +292,10 @@ class UserSettingsRepository(private val context: Context) : PomodoroSettingsPro
 
     suspend fun setHabitScreenStyle(style: HabitScreenStyle) {
         context.dataStore.edit { prefs -> prefs[PreferencesKeys.HABIT_SCREEN_STYLE] = style.id }
+    }
+
+    suspend fun setFocusScreenStyle(style: FocusScreenStyle) {
+        context.dataStore.edit { prefs -> prefs[PreferencesKeys.FOCUS_SCREEN_STYLE] = style.id }
     }
 
     suspend fun setStepCounterEnabled(enabled: Boolean) {

@@ -57,6 +57,10 @@ class AnalyzeViewModel(
         .flatMapLatest { weekStart -> getWeekStatsUseCase(weekStart) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), WeekStats())
 
+    val previousWeekStats: StateFlow<WeekStats> = _selectedWeekStart
+        .flatMapLatest { weekStart -> getWeekStatsUseCase(weekStart.minusWeeks(1)) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), WeekStats())
+
     val yearStats: StateFlow<YearStats> = _selectedYear
         .flatMapLatest { year -> getYearStatsUseCase(year) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), YearStats())

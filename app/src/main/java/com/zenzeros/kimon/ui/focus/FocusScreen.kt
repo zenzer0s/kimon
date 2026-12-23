@@ -67,6 +67,7 @@ import com.zenzeros.kimon.ui.pomodoro.FlipCardPomodoroClock
 import com.zenzeros.kimon.ui.pomodoro.PomodoroMode
 import com.zenzeros.kimon.ui.pomodoro.TimerStatus
 import com.zenzeros.kimon.ui.pomodoro.WavyRingPomodoroClock
+import com.zenzeros.kimon.ui.theme.FocusScreenStyle
 
 @Composable
 fun FocusScreen(
@@ -76,6 +77,10 @@ fun FocusScreen(
     currentMode: PomodoroMode = PomodoroMode.FOCUS,
     clockStyle: String = "DIAL",
     dialTickAnimation: Boolean = false,
+    screenStyle: FocusScreenStyle = FocusScreenStyle.PIXEL_EXPRESSIVE,
+    currentSessionIndex: Int = 0,
+    totalDailySessions: Int = 4,
+    onOpenDrawer: (() -> Unit)? = null,
     selectedTag: TagEntity? = null,
     tags: List<TagEntity> = emptyList(),
     onSelectTag: (TagEntity?) -> Unit = {},
@@ -91,6 +96,33 @@ fun FocusScreen(
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
     val haptic = LocalHapticFeedback.current
+
+    if (screenStyle == FocusScreenStyle.EDITORIAL) {
+        FocusEditorialContent(
+            remainingSeconds = remainingSeconds,
+            totalSeconds = totalSeconds,
+            timerStatus = timerStatus,
+            currentMode = currentMode,
+            currentSessionIndex = currentSessionIndex,
+            totalDailySessions = totalDailySessions,
+            selectedTag = selectedTag,
+            onOpenDrawer = onOpenDrawer,
+            onOpenTagSheet = { isTagSheetOpen = true },
+            modifier = modifier
+        )
+        if (isTagSheetOpen) {
+            TagSelectionBottomSheet(
+                sheetState = tagSheetState,
+                tags = tags,
+                selectedTag = selectedTag,
+                onSelectTag = onSelectTag,
+                onCreateTag = onCreateTag,
+                onDeleteTag = onDeleteTag,
+                onDismissRequest = { isTagSheetOpen = false }
+            )
+        }
+        return
+    }
 
     val clockBreathScale by animateFloatAsState(
         targetValue = if (isRunning) 1f else 0.97f,

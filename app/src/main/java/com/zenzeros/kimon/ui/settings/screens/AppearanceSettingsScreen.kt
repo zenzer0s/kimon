@@ -29,12 +29,14 @@ import com.zenzeros.kimon.ui.settings.SettingsUiState
 import com.zenzeros.kimon.ui.settings.components.KimonSettingsTopAppBar
 import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
 import com.zenzeros.kimon.ui.settings.components.SettingsSwitchListItem
+import com.zenzeros.kimon.ui.settings.components.FocusScreenStylePicker
 import com.zenzeros.kimon.ui.settings.components.HabitScreenStylePicker
 import com.zenzeros.kimon.ui.settings.components.ThemePicker
 import com.zenzeros.kimon.ui.settings.components.ThemePickerListItem
 import com.zenzeros.kimon.ui.settings.components.WellnessScreenStylePicker
 import com.zenzeros.kimon.ui.settings.components.WidgetStylePicker
 import com.zenzeros.kimon.ui.theme.AppTheme
+import com.zenzeros.kimon.ui.theme.FocusScreenStyle
 import com.zenzeros.kimon.ui.theme.HabitScreenStyle
 import com.zenzeros.kimon.ui.theme.WellnessScreenStyle
 import com.zenzeros.kimon.widget.WidgetStyle
@@ -48,6 +50,7 @@ fun AppearanceSettingsScreen(
     onSetWidgetStyle: (WidgetStyle) -> Unit = {},
     onSetWellnessScreenStyle: (WellnessScreenStyle) -> Unit = {},
     onSetHabitScreenStyle: (HabitScreenStyle) -> Unit = {},
+    onSetFocusScreenStyle: (FocusScreenStyle) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -140,6 +143,18 @@ fun AppearanceSettingsScreen(
                 onStyleSelected = { style ->
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSetHabitScreenStyle(style)
+                }
+            )
+
+            SettingsSectionHeader(title = "Focus, Plan & Analyze style")
+
+            // 6. Focus & Analyze Screen Style Picker (Pixel Expressive | Editorial)
+            FocusScreenStylePicker(
+                currentStyle = state.focusScreenStyle,
+                isDarkMode = isDarkMode,
+                onStyleSelected = { style ->
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSetFocusScreenStyle(style)
                 }
             )
 

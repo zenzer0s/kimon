@@ -105,6 +105,7 @@ import com.zenzeros.kimon.data.local.entity.TagEntity
 import com.zenzeros.kimon.data.local.entity.TaskEntity
 import com.zenzeros.kimon.ui.analyze.AnalyzeViewModel
 import com.zenzeros.kimon.ui.theme.CustomColors
+import com.zenzeros.kimon.ui.theme.FocusScreenStyle
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -116,6 +117,8 @@ private val PlanHeroShape = RoundedCornerShape(28.dp)
 fun PlanScreen(
     isAddingTask: Boolean = false,
     focusDurationMinutes: Int = 25,
+    screenStyle: FocusScreenStyle = FocusScreenStyle.PIXEL_EXPRESSIVE,
+    onOpenDrawer: (() -> Unit)? = null,
     onOpenAddTask: () -> Unit = {},
     onDismissAddTask: () -> Unit = {},
     viewModel: PlanViewModel = viewModel(
@@ -165,13 +168,54 @@ fun PlanScreen(
         allActiveTasks.sumOf { it.estimatedPomodoros }
     }
 
-    var isCompletedExpanded by remember { mutableStateOf(true) }
-
     LaunchedEffect(tasks) {
         if (draggingItemId == null) {
             currentTasks = tasks
         }
     }
+
+    if (screenStyle == FocusScreenStyle.EDITORIAL) {
+        PlanEditorialContent(
+            allActiveTasks = allActiveTasks,
+            visibleActiveTasks = visibleActiveTasks,
+            completedTasks = completedTasks,
+            activeCategories = activeCategories,
+            selectedCategoryFilter = selectedCategoryFilter,
+            focusDurationMinutes = focusDurationMinutes,
+            onOpenDrawer = onOpenDrawer,
+            onSelectCategory = { selectedCategoryFilter = it },
+            onToggleCompletion = { viewModel.toggleTaskCompletion(it) },
+            onEditTask = { editingTask = it },
+            onDeleteTask = { viewModel.deleteTask(it) },
+            onOpenAddTask = onOpenAddTask,
+            modifier = modifier
+        )
+        if (isAddingTask || editingTask != null) {
+            val taskToEdit = editingTask
+            AddTaskBottomSheet(
+                sheetState = sheetState,
+                tags = tags,
+                editingTask = taskToEdit,
+                focusDurationMinutes = focusDurationMinutes,
+                onCreateTag = { name -> viewModel.createTag(name) },
+                onDeleteTag = { tag -> viewModel.deleteTag(tag) },
+                onAddTask = { title, category, pomodoros ->
+                    if (taskToEdit != null) {
+                        viewModel.updateTask(taskToEdit, title = title, category = category, pomodoros = pomodoros)
+                    } else {
+                        viewModel.addTask(title = title, category = category, pomodoros = pomodoros)
+                    }
+                },
+                onDismissRequest = {
+                    editingTask = null
+                    onDismissAddTask()
+                }
+            )
+        }
+        return
+    }
+
+    var isCompletedExpanded by remember { mutableStateOf(true) }
 
     LaunchedEffect(draggingItemId, draggingItemOffset) {
         if (draggingItemId == null) return@LaunchedEffect

@@ -48,6 +48,7 @@ import com.zenzeros.kimon.ui.analyze.tabs.WeekTab
 import com.zenzeros.kimon.ui.analyze.tabs.YearTab
 import com.zenzeros.kimon.ui.components.expressivePagerPageDepth
 import com.zenzeros.kimon.ui.theme.CustomColors
+import com.zenzeros.kimon.ui.theme.FocusScreenStyle
 import kotlinx.coroutines.launch
 
 enum class AnalyzeTimeRange(val labelRes: Int) {
@@ -70,6 +71,8 @@ fun AnalyzeScreen(
         )
     ),
     onNavigateToFocus: () -> Unit = {},
+    screenStyle: FocusScreenStyle = FocusScreenStyle.PIXEL_EXPRESSIVE,
+    onOpenDrawer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -90,10 +93,25 @@ fun AnalyzeScreen(
     val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
 
     val weekStats by viewModel.weekStats.collectAsStateWithLifecycle()
+    val previousWeekStats by viewModel.previousWeekStats.collectAsStateWithLifecycle()
     val selectedWeekStart by viewModel.selectedWeekStart.collectAsStateWithLifecycle()
 
     val yearStats by viewModel.yearStats.collectAsStateWithLifecycle()
     val selectedYear by viewModel.selectedYear.collectAsStateWithLifecycle()
+
+    if (screenStyle == FocusScreenStyle.EDITORIAL) {
+        AnalyzeEditorialContent(
+            overviewStats = overviewStats,
+            overviewMonth = overviewMonth,
+            weekStats = weekStats,
+            previousWeekStats = previousWeekStats,
+            selectedWeekStart = selectedWeekStart,
+            yearStats = yearStats,
+            onOpenDrawer = onOpenDrawer,
+            modifier = modifier
+        )
+        return
+    }
 
     Column(
         modifier = modifier.fillMaxSize()
