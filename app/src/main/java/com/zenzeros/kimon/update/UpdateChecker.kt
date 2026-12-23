@@ -37,7 +37,15 @@ object UpdateChecker {
     private const val NOTIFICATION_ID = KimonNotificationChannels.NOTIF_APP_UPDATE
 
     sealed interface Result {
-        data class UpdateAvailable(val version: String, val url: String) : Result
+        data class UpdateAvailable(
+            val version: String,
+            val url: String,
+            val apkDownloadUrl: String? = null,
+            val apkFileName: String? = null,
+            val apkSizeBytes: Long = 0L,
+            val sha256Url: String? = null,
+            val releaseNotes: String? = null
+        ) : Result
         data class UpToDate(val version: String) : Result
         data object Failed : Result
     }
@@ -79,7 +87,15 @@ object UpdateChecker {
                 prefs.edit().putString(KEY_LAST_NOTIFIED_TAG, release.tag).apply()
                 if (!force) notifyUpdate(appContext, version, release)
             }
-            Result.UpdateAvailable(version, release.url)
+            Result.UpdateAvailable(
+                version = version,
+                url = release.url,
+                apkDownloadUrl = release.apkDownloadUrl,
+                apkFileName = release.apkFileName,
+                apkSizeBytes = release.apkSizeBytes,
+                sha256Url = release.sha256Url,
+                releaseNotes = release.body
+            )
         }
 
     private data class ReleaseInfo(
@@ -89,6 +105,10 @@ object UpdateChecker {
         val body: String?,
         val prerelease: Boolean,
         val draft: Boolean,
+        val apkDownloadUrl: String?,
+        val apkFileName: String?,
+        val apkSizeBytes: Long,
+        val sha256Url: String?,
     )
 
     private fun fetchLatestRelease(): ReleaseInfo? {
@@ -108,6 +128,28 @@ object UpdateChecker {
             }
             val json = conn.inputStream.bufferedReader().use { it.readText() }
             val o = JSONObject(json)
+
+            var apkUrl: String? = null
+            var apkName: String? = null
+            var apkSize = 0L
+            var shaUrl: String? = null
+
+            val assets = o.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name")
+                    val dlUrl = asset.optString("browser_download_url")
+                    if (name.endsWith(".apk", ignoreCase = true) && dlUrl.startsWith("https://")) {
+                        apkUrl = dlUrl
+                        apkName = name
+                        apkSize = asset.optLong("size", 0L)
+                    } else if (name.equals("SHA256SUMS.txt", ignoreCase = true) && dlUrl.startsWith("https://")) {
+                        shaUrl = dlUrl
+                    }
+                }
+            }
+
             ReleaseInfo(
                 tag = o.optString("tag_name"),
                 url = o.optString("html_url", "https://github.com/zenzer0s/kimon/releases/latest"),
@@ -115,6 +157,10 @@ object UpdateChecker {
                 body = o.optString("body").ifBlank { null },
                 prerelease = o.optBoolean("prerelease", false),
                 draft = o.optBoolean("draft", false),
+                apkDownloadUrl = apkUrl,
+                apkFileName = apkName,
+                apkSizeBytes = apkSize,
+                sha256Url = shaUrl,
             )
         } catch (e: Exception) {
             Log.w(TAG, "release check failed", e)

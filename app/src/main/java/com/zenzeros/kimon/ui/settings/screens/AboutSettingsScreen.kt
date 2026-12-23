@@ -9,28 +9,42 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +64,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.zenzeros.kimon.R
@@ -60,6 +78,7 @@ import com.zenzeros.kimon.ui.settings.components.SettingsSectionHeader
 import com.zenzeros.kimon.ui.theme.KimonShapeDefaults.heroCardShape
 import com.zenzeros.kimon.ui.theme.LocalAppFonts
 import com.zenzeros.kimon.update.UpdateChecker
+import com.zenzeros.kimon.update.UpdateDownloader
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -102,6 +121,21 @@ fun AboutSettingsScreen(
     }
 
     var isCheckingUpdate by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<UpdateChecker.Result.UpdateAvailable?>(null) }
+    var showUpdateSheet by remember { mutableStateOf(false) }
+    var canInstallPackages by remember { mutableStateOf(UpdateDownloader.canRequestPackageInstalls(context)) }
+    val downloadState by UpdateDownloader.state.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canInstallPackages = UpdateDownloader.canRequestPackageInstalls(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -336,17 +370,36 @@ fun AboutSettingsScreen(
             }
 
             item {
+                val updateSubtitle = when (val st = downloadState) {
+                    is UpdateDownloader.DownloadState.Downloading ->
+                        if (st.totalBytes > 0L) {
+                            "Downloading update · ${(st.progress * 100).toInt()}%"
+                        } else {
+                            "Downloading update…"
+                        }
+                    is UpdateDownloader.DownloadState.Verifying ->
+                        "Verifying SHA-256 checksum…"
+                    is UpdateDownloader.DownloadState.ReadyToInstall ->
+                        "v${st.version} ready to install · Tap to install"
+                    is UpdateDownloader.DownloadState.Error ->
+                        "Update download failed · Tap to retry"
+                    UpdateDownloader.DownloadState.Idle -> when {
+                        isCheckingUpdate -> stringResource(R.string.update_checking)
+                        availableUpdate != null -> "Update available: v${availableUpdate!!.version}"
+                        else -> "Latest stable release from GitHub"
+                    }
+                }
+                val isBusy = isCheckingUpdate ||
+                    downloadState is UpdateDownloader.DownloadState.Downloading ||
+                    downloadState is UpdateDownloader.DownloadState.Verifying
+
                 SettingsNavListItem(
                     title = stringResource(R.string.update_check_title),
-                    subtitle = if (isCheckingUpdate) {
-                        stringResource(R.string.update_checking)
-                    } else {
-                        "Latest stable release from GitHub"
-                    },
+                    subtitle = updateSubtitle,
                     iconRes = R.drawable.deployed_app_update,
                     index = 0,
                     count = 4,
-                    trailingContent = if (isCheckingUpdate) {
+                    trailingContent = if (isBusy) {
                         {
                             LoadingIndicator(modifier = Modifier.size(26.dp))
                         }
@@ -354,14 +407,20 @@ fun AboutSettingsScreen(
                         null
                     },
                     onClick = {
+                        if (availableUpdate != null || downloadState !is UpdateDownloader.DownloadState.Idle) {
+                            showUpdateSheet = true
+                            return@SettingsNavListItem
+                        }
                         if (!isCheckingUpdate) {
                             isCheckingUpdate = true
                             scope.launch {
                                 val result = UpdateChecker.checkForUpdate(context, force = true)
                                 isCheckingUpdate = false
                                 when (result) {
-                                    is UpdateChecker.Result.UpdateAvailable ->
-                                        openUrl(context, result.url)
+                                    is UpdateChecker.Result.UpdateAvailable -> {
+                                        availableUpdate = result
+                                        showUpdateSheet = true
+                                    }
                                     is UpdateChecker.Result.UpToDate ->
                                         Toast.makeText(
                                             context,
@@ -417,6 +476,360 @@ fun AboutSettingsScreen(
 
             item { Spacer(Modifier.height(32.dp)) }
         }
+    }
+
+    if (showUpdateSheet) {
+        val currentUpdate = availableUpdate
+        val readyState = downloadState as? UpdateDownloader.DownloadState.ReadyToInstall
+        if (currentUpdate != null || readyState != null) {
+            InAppUpdateSheet(
+                update = currentUpdate,
+                downloadState = downloadState,
+                canInstallPackages = canInstallPackages,
+                onStartDownload = {
+                    if (currentUpdate != null) {
+                        UpdateDownloader.startDownload(context, currentUpdate)
+                    }
+                },
+                onCancelDownload = { UpdateDownloader.cancel() },
+                onRequestInstallPermission = {
+                    UpdateDownloader.openInstallPermissionSettings(context)
+                },
+                onLaunchInstaller = { apkFile ->
+                    if (!UpdateDownloader.launchInstaller(context, apkFile)) {
+                        Toast.makeText(
+                            context,
+                            "Could not open Android package installer",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                onOpenGitHub = {
+                    val url = currentUpdate?.url ?: "$GITHUB_REPO_URL/releases/latest"
+                    openUrl(context, url)
+                },
+                onDismiss = { showUpdateSheet = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun InAppUpdateSheet(
+    update: UpdateChecker.Result.UpdateAvailable?,
+    downloadState: UpdateDownloader.DownloadState,
+    canInstallPackages: Boolean,
+    onStartDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onRequestInstallPermission: () -> Unit,
+    onLaunchInstaller: (java.io.File) -> Unit,
+    onOpenGitHub: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var autoLaunchedForVersion by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(downloadState, canInstallPackages) {
+        val ready = downloadState as? UpdateDownloader.DownloadState.ReadyToInstall
+        if (ready != null && canInstallPackages && autoLaunchedForVersion != ready.version) {
+            autoLaunchedForVersion = ready.version
+            onLaunchInstaller(ready.apkFile)
+        }
+    }
+
+    val versionLabel = update?.version
+        ?: (downloadState as? UpdateDownloader.DownloadState.ReadyToInstall)?.version
+        ?: "Latest"
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.deployed_app_update),
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Update available",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    val sizeText = update?.apkSizeBytes?.takeIf { it > 0L }?.let { " · ${formatBytes(it)}" } ?: ""
+                    Text(
+                        text = "Kimon v$versionLabel$sizeText",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            // Release notes
+            val notes = update?.releaseNotes?.trim()
+            if (!notes.isNullOrEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 200.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "What's new",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = notes,
+                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            // State-specific progress & actions
+            when (downloadState) {
+                UpdateDownloader.DownloadState.Idle -> {
+                    val hasApk = !update?.apkDownloadUrl.isNullOrBlank()
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = if (hasApk) onStartDownload else onOpenGitHub,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Text(
+                                text = if (hasApk) "Download & Install" else "Download on GitHub",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                        }
+                        if (hasApk) {
+                            TextButton(
+                                onClick = onOpenGitHub,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("View release on GitHub")
+                            }
+                        }
+                    }
+                }
+
+                is UpdateDownloader.DownloadState.Downloading -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (downloadState.totalBytes > 0L) {
+                            LinearProgressIndicator(
+                                progress = { downloadState.progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(CircleShape)
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (downloadState.totalBytes > 0L) {
+                                    "${(downloadState.progress * 100).toInt()}%"
+                                } else {
+                                    "Downloading…"
+                                },
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = if (downloadState.totalBytes > 0L) {
+                                    "${formatBytes(downloadState.bytesDownloaded)} / ${formatBytes(downloadState.totalBytes)}"
+                                } else {
+                                    formatBytes(downloadState.bytesDownloaded)
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onCancelDownload,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                        ) {
+                            Text("Cancel download")
+                        }
+                    }
+                }
+
+                UpdateDownloader.DownloadState.Verifying -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(CircleShape)
+                        )
+                        Text(
+                            text = "Verifying SHA-256 checksum…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                is UpdateDownloader.DownloadState.ReadyToInstall -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (!canInstallPackages) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "APK verified. Allow Kimon to install app updates in Android settings, then return here.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                            Button(
+                                onClick = onRequestInstallPermission,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Text(
+                                    text = "Allow installs from Kimon",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = { onLaunchInstaller(downloadState.apkFile) },
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Text(
+                                    text = "Install v${downloadState.version}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                is UpdateDownloader.DownloadState.Error -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = downloadState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedButton(
+                                onClick = onOpenGitHub,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                            ) {
+                                Text("GitHub")
+                            }
+                            Button(
+                                onClick = onStartDownload,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                            ) {
+                                Text("Retry")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val kb = bytes / 1024.0
+    val mb = kb / 1024.0
+    return when {
+        mb >= 1.0 -> String.format(Locale.US, "%.1f MB", mb)
+        kb >= 1.0 -> String.format(Locale.US, "%.0f KB", kb)
+        else -> "$bytes B"
     }
 }
 
