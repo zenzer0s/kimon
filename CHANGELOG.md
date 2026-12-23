@@ -8,6 +8,24 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.2.6] - 2026-12-23
+
+### Added
+- **Full-App Editorial Style (`02 · Editorial`)**:
+  - **Sleep & Steps**: Swiss-minimalist monochrome Obsidian/AMOLED & Chalk design with H1 centered date pill header, evenly spaced `14dp` 7-day pill bar charts, and tight copy.
+  - **Focus**: Zen distraction-free `304dp` 60-tick Swiss precision chronometer with sweeping hairline arc, live tip dot, dial tick motion support, and monochrome running timer dock & FAB.
+  - **Analyze**: Redesigned zero-tab single-scroll motivation-first layout (`TODAY · STREAK`, interactive `7 DAYS` momentum chart with real week-over-week delta, `12-WEEK CHAIN` GitHub matrix, `TOP TAGS`, and quiet lifetime footer).
+  - **Plan**: Zero-card hairline task list with `22dp` checkboxes, pomodoro dot pips, smart category filters, and collapsible completed section.
+  - **Editorial Navigation Drawer**: Sidebar automatically adapts to Obsidian/Chalk monochrome whenever the active workspace uses Editorial style.
+- **Unified App Style & Reorganized Settings**:
+  - Added a 1-tap **App style** preset (`Pixel` | `Editorial` | `Mix & Match`) in **Settings → Appearance** that updates all workspaces and widgets together, with `Mix & Match` expanding per-section overrides.
+  - Reorganized **Settings** into 4 clean groups (**Personalization**, **Focus**, **Trackers**, **System**) with style-aware live summaries, reactive **Timer → Clock style** guidance, and our custom wheel time picker for habit reminders.
+
+### Fixed
+- **Step Counter Engine Rewrite (`StepCounterEngine` & `StepCounterManager`)**:
+  - Eliminated runaway `400k+` step inflation on Qualcomm SLPI/FIFO jitter via `Settings.Global.BOOT_COUNT`, monotonic `event.timestamp` guards, physiological rate clamping, and self-healing of corrupted legacy totals.
+  - Eliminated `0`-step stalls and 5-minute foreground lag with `0 µs` real-time foreground sensor mode + explicit `flush()` on sync, `10s` background batching, and a `00:01` daily midnight anchor.
+
 ## [1.2.5] - 2026-12-18
 
 ### Added
